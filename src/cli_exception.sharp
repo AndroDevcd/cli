@@ -1,0 +1,93 @@
+mod cli;
+
+import ( std.io )
+
+/**
+ * What a command throws to stop with a message: the runner prints "Error: <message>" and the
+ * program ends with exit code 1 (click's ClickException). `cli.fail("...")` throws one.
+ *
+ *     def run() : _int64 {
+ *         if(!folder.exists()) { throw new cli_exception("no such folder: " + folder.path); }
+ *         ...
+ *     }
+ *
+ * Any other exception thrown by a command is not caught: it is a bug of the program and shows as one.
+ */
+class cli_exception base exception {
+    /** the exit code of the program: 1 for a plain cli_exception, 2 for a usage_error */
+    exit_code : _int64 = 1;
+
+    public cli_exception(message: string) -> base(message) {
+    }
+}
+
+/**
+ * The command line could not be understood: an unknown option, a value that is not a number, a
+ * missing argument (click's UsageError). The runner prints the usage line, a hint to --help and
+ * "Error: <message>", and the program ends with exit code 2. Thrown by the parser; a command's
+ * run() may throw one too for a check of its own.
+ */
+class usage_error base cli_exception {
+    public usage_error(message: string) -> base(message) {
+        exit_code = 2;
+    }
+}
+
+/**
+ * A value does not fit its option or argument: "Invalid value for '--port': 'x' is not a valid
+ * integer." (click's BadParameter). `message` is the part after the colon; `hint` the quoted
+ * name(s) of the parameter, filled in by the parser when a converter throws one without it.
+ */
+class bad_parameter base usage_error {
+    /** "'--port'" or "'-p' / '--port'"; "" until the parser knows which parameter it was */
+    hint : string = "";
+    /** the message without "Invalid value for ...: " in front */
+    reason : string;
+
+    public bad_parameter(reason: string) -> base(reason) {
+        self->reason = reason;
+    }
+
+    public bad_parameter(reason: string, hint: string) -> base(reason) {
+        self->reason = reason;
+        self->hint = hint;
+    }
+
+    /** the whole message: "Invalid value for '--port': 'x' is not a valid integer." (a missing_parameter: "Missing option '--port'.") */
+    def shown() : string {
+        if(self is missing_parameter) { return (self as missing_parameter).missing_text(); }
+        if(hint == "") { return "Invalid value: " + reason; }
+        return "Invalid value for " + hint + ": " + reason;
+    }
+}
+
+/** no value was given for something required (click's MissingParameter): "Missing option '--name'." */
+class missing_parameter base bad_parameter {
+    /** "option" or "argument" */
+    kind : string;
+    /** what follows the name: ". Choose from: ..." for a choice, "" otherwise */
+    extra : string = "";
+
+    public missing_parameter(kind: string, hint: string, extra: string) -> base("", hint) {
+        self->kind = kind;
+        self->extra = extra;
+    }
+
+    /** "Missing option '--foo'." or "Missing argument 'ARG'. Choose from: ..." */
+    def missing_text() : string {
+        text := "Missing " + kind;
+        if(hint != "") { text = text + " " + hint; }
+        text = text + ".";
+        if(extra != "") { text = text + " " + extra; }
+        return text;
+    }
+}
+
+/** the program stops without an error: --help and --version were answered (click's Exit); the exit code is 0 */
+class cli_exit base exception {
+    code : _int64 = 0;
+
+    public cli_exit(code: _int64) -> base("exit") {
+        self->code = code;
+    }
+}

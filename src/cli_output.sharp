@@ -1,0 +1,84 @@
+mod cli;
+
+import ( std.io )
+
+/**
+ * Where a program's help, version and error messages go. The console by default (console_output);
+ * a test hands the program a captured_output and reads the text back:
+ *
+ *     shown := new captured_output();
+ *     code := cli.program<serve>().output(shown).run(new string[] { "--help" });
+ *     shown.text()                     // the help page
+ *
+ * Help and the version go to `out`, usage errors and "Error: ..." lines to `err` - the way click
+ * writes help to stdout and errors to stderr. Nothing in this package prints by itself.
+ */
+interface cli_output {
+    /** a line of ordinary output (help, the version), without its line end */
+    def out(text: string);
+
+    /** a line of error output (a usage error), without its line end */
+    def err(text: string);
+}
+
+/** the console: every line is printed with println (Sharp has one console stream) */
+class console_output : cli_output {
+    console_output() { }
+
+    override def out(text: string) {
+        println(text);
+    }
+
+    override def err(text: string) {
+        println(text);
+    }
+}
+
+/**
+ * An output that keeps what was written, for tests and for programs that show the help somewhere
+ * else. `text()` is everything in order, `output()` and `errors()` the two streams apart.
+ */
+class captured_output : cli_output {
+    private all : string_builder = new string_builder();
+    private outs : string_builder = new string_builder();
+    private errs : string_builder = new string_builder();
+
+    captured_output() { }
+
+    override def out(text: string) {
+        all.append(text).append("\n");
+        outs.append(text).append("\n");
+    }
+
+    override def err(text: string) {
+        all.append(text).append("\n");
+        errs.append(text).append("\n");
+    }
+
+    /** everything written, in order, each line ended with "\n" */
+    def text() : string {
+        return all.to_string()!!;
+    }
+
+    /** the ordinary lines (help, version) */
+    def output() : string {
+        return outs.to_string()!!;
+    }
+
+    /** the error lines */
+    def errors() : string {
+        return errs.to_string()!!;
+    }
+
+    /** the lines of text(), without their line ends */
+    def lines() : list<string> {
+        return io_strings.split_lines(text());
+    }
+
+    /** forget everything written so far */
+    def clear() {
+        all = new string_builder();
+        outs = new string_builder();
+        errs = new string_builder();
+    }
+}

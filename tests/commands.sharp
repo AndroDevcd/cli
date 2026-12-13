@@ -1,0 +1,229 @@
+mod cli_tests_commands;
+
+import ( std.testing, std.io, cli, cli_tests )
+
+/**
+ * click's tests/test_commands.py as named rows: the short help of commands, a group without
+ * arguments, a group with arguments of its own, unknown commands and the names that are close,
+ * the options of a group before the sub command's, the parent's object in the sub command, nested
+ * groups, and the exit codes of sub commands.
+ */
+
+@command("short", "This is a short text.")
+class short_command {
+    def run() { }
+}
+
+@command("special-chars", "Login and store the token in ~/.netrc.")
+class special_chars {
+    def run() { }
+}
+
+@command("long", "This is a long text that is too long to show as short help\nand will be truncated instead.")
+class long_command {
+    def run() { }
+}
+
+@command("cli")
+class group_with_obj {
+    static seen : string = "";
+    @argument("obj") obj : string = "";
+    def run() { seen = seen + "obj=" + obj + "\n"; }
+}
+
+@command("move")
+class move_command {
+    def run() { group_with_obj.seen = group_with_obj.seen + "move\n"; }
+}
+
+@command("push")
+class push_command {
+    def run() { }
+}
+
+@command("declare")
+class declare_command {
+    def run() { }
+}
+
+@command("refine")
+class refine_command {
+    def run() { }
+}
+
+@command("cli")
+class verbose_group {
+    static seen : string = "";
+    @flag("verbose", "v") verbose : bool = false;
+    @option("name") name : string = "nobody";
+    def run() { seen = "group verbose=" + (verbose ? "true" : "false") + "\n"; }
+}
+
+@command("a")
+class sub_a {
+    @flag("v") v : bool = false;
+    @argument("args") @rest args : list<string> = new list<string>();
+    @parent above : verbose_group? = null;
+    def run() {
+        verbose_group.seen = verbose_group.seen + "a v=" + (v ? "true" : "false") + " args=" + io_strings.join(args, "|")
+            + " parent=" + above!!.name + "\n";
+    }
+}
+
+@command("cli")
+class root_group {
+}
+
+@command("remote", "Manage remotes.")
+class remote_group {
+}
+
+@command("add", "Add a remote.")
+class remote_add {
+    static seen : string = "";
+    @argument("name") name : string = "";
+    def run() : _int64 { seen = "added " + name; return 7; }
+}
+
+@command("cmd")
+class cmd_group {
+}
+
+@command("foo")
+class foo_needs_bar {
+    @argument("bar") bar : string = "";
+    def run() { }
+}
+
+@command("boom")
+class boom_command {
+    def run() { cli.fail("catch me!"); }
+}
+
+def git() : cli_program {
+    p := cli.program<root_group>().name("cli");
+    p.command<remote_group>() { it.command<remote_add>(); };
+    p.command<boom_command>();
+    return p;
+}
+
+tests "cli.commands" {
+    tests "table" {
+        test "the commands table shows the first sentence of each help, cut to the width" {
+            p := cli.program<root_group>().name("cli").width(80);
+            p.command<short_command>();
+            p.command<special_chars>();
+            p.command<long_command>();
+            shown := runs.program(p, "--help");
+            expect(shown.code).should_be(0);
+            expect_true(shown.has("Commands:\n"
+                + "  long           This is a long text that is too long to show as short help...\n"
+                + "  short          This is a short text.\n"
+                + "  special-chars  Login and store the token in ~/.netrc.\n"));
+        }
+        test "a group without any argument shows its help and exits with 2" {
+            p := cli.program<root_group>().name("test");
+            p.command<short_command>();
+            shown := runs.program(p, "");
+            expect(shown.code).should_be(2);
+            expect_true(shown.has("Show this message and exit."));
+            expect_true(shown.has("Usage: test [OPTIONS] COMMAND [ARGS]..."));
+        }
+    }
+
+    tests "resolving" {
+        test "a group with an argument of its own: missing command, help, the command, nothing" {
+            rows := new list<row>();
+            rows.add(new row("obj1", "Error: Missing command."));
+            rows.add(new row("obj1 --help", "Show this message and exit."));
+            rows.add(new row("obj1 move", "obj=obj1\nmove\n"));
+            rows.add(new row("", "Show this message and exit."));
+            codes := new list<_int64>();
+            codes.add(2);
+            codes.add(0);
+            codes.add(0);
+            codes.add(2);
+            failed := new failures();
+            for(i : _int64 = 0; i < rows.size(); i++) {
+                r := rows.at(i);
+                group_with_obj.seen = "";
+                p := cli.program<group_with_obj>().name("cli");
+                p.command<move_command>();
+                shown := runs.program(p, r.args);
+                failed.code(r.args, shown.code, codes.at(i));
+                failed.contains(r.args, shown.text + group_with_obj.seen, r.expected);
+            }
+            failed.none();
+        }
+        test "an unknown command, and the names that are close" {
+            rows := new list<row>();
+            rows.add(new row("unknown", "No such command 'unknown'."));
+            rows.add(new row("pause", "Did you mean 'push'?"));
+            rows.add(new row("decline", "(Did you mean one of: 'declare', 'refine'?)"));
+            failed := new failures();
+            foreach(r in rows) {
+                p := cli.program<root_group>().name("cli");
+                p.command<push_command>();
+                p.command<declare_command>();
+                p.command<refine_command>();
+                shown := runs.program(p, r.args);
+                failed.code(r.args, shown.code, 2);
+                failed.contains(r.args, shown.text, r.expected);
+            }
+            failed.none();
+        }
+        test "the group's options end at the sub command's name; what follows is the sub command's" {
+            rows := new list<row>();
+            rows.add(new row("-v a", "group verbose=true\na v=false args= parent=nobody\n"));
+            rows.add(new row("a -v", "group verbose=false\na v=true args= parent=nobody\n"));
+            rows.add(new row("-v a -v x", "group verbose=true\na v=true args=x parent=nobody\n"));
+            rows.add(new row("a x -v y", "group verbose=false\na v=true args=x|y parent=nobody\n"));
+            rows.add(new row("--name ann a", "group verbose=false\na v=false args= parent=ann\n"));
+            failed := new failures();
+            foreach(r in rows) {
+                verbose_group.seen = "";
+                p := cli.program<verbose_group>().name("cli");
+                p.command<sub_a>();
+                shown := runs.program(p, r.args);
+                failed.code(r.args, shown.code, 0);
+                failed.same(r.args, verbose_group.seen, r.expected);
+            }
+            failed.none();
+        }
+        test "a group's own option after the sub command's name is the sub command's problem" {
+            verbose_group.seen = "";
+            p := cli.program<verbose_group>().name("cli");
+            p.command<sub_a>();
+            shown := runs.program(p, "a --name x");
+            expect(shown.code).should_be(2);
+            expect_true(shown.has("Usage: cli a [OPTIONS] [ARGS]...\nTry 'cli a --help' for help.\n\nError: No such option '--name'."));
+        }
+    }
+
+    tests "nesting" {
+        test "nested groups: the help of a command two levels down, and its exit code" {
+            shown := runs.program(git(), "remote add --help");
+            expect(shown.code).should_be(0);
+            expect_true(shown.has("Usage: cli remote add [OPTIONS] NAME"));
+            expect_true(shown.has("Add a remote."));
+            remote_add.seen = "";
+            ran := runs.program(git(), "remote add origin");
+            expect(ran.code).should_be(7);
+            expect(remote_add.seen).should_be("added origin");
+            table := runs.program(git(), "remote --help");
+            expect_true(table.has("Commands:\n  add  Add a remote."));
+        }
+        test "a usage error in a nested command shows that command's usage" {
+            p := cli.program<cmd_group>().name("cmd");
+            p.command<foo_needs_bar>();
+            shown := runs.program(p, "foo");
+            expect(shown.code).should_be(2);
+            expect(joined(shown.lines())).should_be("Usage: cmd foo [OPTIONS] BAR\nTry 'cmd foo --help' for help.\n\nError: Missing argument 'BAR'.");
+        }
+        test "a cli_exception in a sub command: Error and exit code 1" {
+            shown := runs.program(git(), "boom");
+            expect(shown.code).should_be(1);
+            expect(shown.text).should_be("Error: catch me!\n");
+        }
+    }
+}

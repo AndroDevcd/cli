@@ -1,0 +1,551 @@
+mod cli;
+
+import ( std.io, std.reflect, std.system )
+
+/**
+ * A command: a class with `@command` read through std.reflect - its name, its help, the options,
+ * flags, counters and arguments its fields declare, and the sub commands added to it. The program
+ * (cli_program) holds the root command; `cli.program { it.command<serve>(); }` adds one.
+ *
+ *     spec := command_spec.of<serve>();            // from the class
+ *     spec.command<build>();                       // a sub command
+ *     spec.command<remote>() { it.command<add>(); it.command<remove>(); };    // one with sub commands of its own
+ *
+ * Running (run): the arguments are parsed with option_parser, every value is written into a new
+ * object of the class, and its `run()` is called; what run() returns, when it is a number, is the
+ * exit code. A command with sub commands takes its own options first, then the name of the sub
+ * command, and the rest goes to that one; its own run() (when it has one) runs before the sub
+ * command's. A field with `@parent` in the sub command's class gets the parent's object.
+ *
+ * --help is answered by every command; --version by the root when the program has a version.
+ */
+class command_spec {
+    /** the name on the command line: @command's, or the class's name with `_` written `-` */
+    name : string;
+    /** the description shown by --help; its first sentence is the line in the parent's commands table */
+    help : string = "";
+    is_hidden : bool = false;
+    /** the class, opened (so private fields are written too); null for the root of a program without a class */
+    shape : class_info? = null;
+    /** the options, flags, counters and arguments, in the order of the fields */
+    params : list<parameter> = new list<parameter>();
+    children : list<command_spec> = new list<command_spec>();
+    /** the field with @parent, or null */
+    parent_field : field_info? = null;
+    /** the program this command belongs to, set when it runs */
+    private program : cli_program? = null;
+
+    /** a command without a class: a root that only holds sub commands */
+    command_spec(name: string) {
+        self->name = name;
+    }
+
+    /** the command the class `t` describes */
+    static def of<t>() : command_spec {
+        return from_class(reflect.of<t>());
+    }
+
+    /** the command a class describes: its @command, and a parameter for every annotated field */
+    static def from_class(given: class_info) : command_spec {
+        shape := given.open();
+        spec := new command_spec(dashed(shape.name));
+        spec.shape = shape;
+        declared := shape.find<command>();
+        if(declared != null) {
+            if(declared!!.name != "") { spec.name = declared!!.name; }
+            spec.help = declared!!.help;
+        }
+        spec.is_hidden = shape.has<hidden>();
+        sample : object = shape.create();
+        foreach(field in shape.fields()) {
+            made := parameter_builder.of(field, sample);
+            if(made != null) { spec.params.add(made!!); }
+            if(field.has<parent>()) { spec.parent_field = field; }
+        }
+        return spec;
+    }
+
+    /** "a_very_long" as it is written on the command line: "a-very-long" */
+    static def dashed(class_name: string) : string {
+        return io_strings.replace_char(class_name, '_', '-');
+    }
+
+    // ------------------------------------------------------------------ building
+
+    /** add the command the class `t` describes as a sub command; gives that command */
+    def command<t>() : command_spec {
+        made := of<t>();
+        children.add(made);
+        return made;
+    }
+
+    /** add a sub command and fill it in the block: its own sub commands, its help */
+    def command<t>(block: (command_spec)()) : command_spec {
+        made := command<t>();
+        block(made);
+        return made;
+    }
+
+    /** the description shown by --help, when the class does not say it (or says something else) */
+    def describe(text: string) : self {
+        help = text;
+        return self;
+    }
+
+    /** the sub command with a name, or null */
+    def child(name: string) : command_spec? {
+        foreach(one in children) {
+            if(one.name == name) { return one; }
+        }
+        return null;
+    }
+
+    /** the parameters an option or argument answers to (not the help option) */
+    def option_named(name: string) : parameter? {
+        foreach(one in params) {
+            if(one.opts.contains(name) || one.secondary_opts.contains(name)) { return one; }
+        }
+        return null;
+    }
+
+    /** the names left for --help: the program's, less the ones a parameter of this command claims */
+    def help_names(program: cli_program) : list<string> {
+        free := new list<string>();
+        foreach(one in program.help_option_names) {
+            if(option_named(one) == null && !free.contains(one)) { free.add(one); }
+        }
+        return free;
+    }
+
+    /** the parameters with the help (and the version on the root) added */
+    def all_params(program: cli_program, is_root: bool) : list<parameter> {
+        all := new list<parameter>();
+        all.add_all(params);
+        if(is_root && program.program_version != "" && option_named("--version") == null) {
+            version := new parameter(parameter.VERSION, "@version", null);
+            version.opts.add("--version");
+            version.help = "Show the version and exit.";
+            all.add(version);
+        }
+        names := help_names(program);
+        if(names.size() > 0) {
+            help_option := new parameter(parameter.HELP, "@help", null);
+            help_option.opts.add_all(names);
+            help_option.help = "Show this message and exit.";
+            all.add(help_option);
+        }
+        return all;
+    }
+
+    // ------------------------------------------------------------------ running
+
+    /**
+     * Parse `args` and run: the exit code. `path` is the command's place in the program ("mytool
+     * serve"), `parent` the object of the command above (null for the root). Throws cli_exit when
+     * --help or --version were answered or a usage error was shown.
+     */
+    def run(program: cli_program, path: string, args: list<string>, parent: object?) : _int64 {
+        self->program = program;
+        is_root : bool = parent == null && path == program.program_name;
+        if(args.size() == 0 && children.size() > 0) {
+            // a group without any argument shows its help (and the exit code says it was not a run)
+            program.out.err(help_page(path));
+            throw new cli_exit(2);
+        }
+        all := all_params(program, is_root);
+        instance : object? = null;
+        if(shape != null) { instance = shape!!.create(); }
+        result := new parse_result();
+        try {
+            parser := new option_parser(all);
+            parser.allow_interspersed = children.size() == 0;
+            result = parser.parse(args);
+            fill(program, path, all, result, instance);
+            if(children.size() == 0 && result.rest.size() > 0) {
+                throw new usage_error("Got unexpected extra argument" + (result.rest.size() == 1 ? "" : "s")
+                    + " (" + io_strings.join(result.rest, " ") + ")");
+            }
+        } catch(e: usage_error) {
+            show_usage_error(program, path, e);
+            throw new cli_exit(2);
+        }
+        if(parent_field != null && parent != null) {
+            parent_field!!.write(instance, parent);
+        }
+        if(children.size() == 0) {
+            return invoke(program, path, instance);
+        }
+        if(result.rest.size() == 0) {
+            show_usage_error(program, path, new usage_error("Missing command."));
+            throw new cli_exit(2);
+        }
+        child_name := result.rest.at(0);
+        found := child(child_name);
+        if(found == null) {
+            if(option_names.prefix_of(child_name) != "") {
+                // the options stopped at the first argument, so an option may be left over here (cli OBJ --help):
+                // it is read again, which answers --help or refuses it, before the name is refused as a command
+                try {
+                    again := new option_parser(all);
+                    fill(program, path, all, again.parse(result.rest), null);
+                } catch(e: usage_error) {
+                    show_usage_error(program, path, e);
+                    throw new cli_exit(2);
+                }
+            }
+            names := new list<string>();
+            foreach(one in children) { names.add(one.name); }
+            message := "No such command '" + child_name + "'.";
+            close := close_matches.of(child_name, names);
+            if(close.size() > 0) { message = message + " " + close_matches.worded(close); }
+            show_usage_error(program, path, new usage_error(message));
+            throw new cli_exit(2);
+        }
+        own : _int64 = invoke(program, path, instance);
+        if(own != 0) { return own; }
+        rest := new list<string>();
+        for(i : _int64 = 1; i < result.rest.size(); i++) { rest.add(result.rest.at(i)); }
+        // the sub command's place names the arguments of this command too: "cli NAME VAL cmd" (click's command_path)
+        child_path := path;
+        foreach(param in params) {
+            if(param.is_argument()) { child_path = child_path + " " + param.make_metavar(); }
+        }
+        return found!!.run(program, child_path + " " + child_name, rest, instance);
+    }
+
+    /** the help page of this command at `path`, for a program that is not running it */
+    def help_page_for(program: cli_program, path: string) : string {
+        self->program = program;
+        return help_page(path);
+    }
+
+    /** write every value: the ones given, then the environment, the field's own value otherwise; --help and --version first */
+    private def fill(program: cli_program, path: string, all: list<parameter>, result: parse_result, instance: object?) {
+        // eager first: --help and --version, in the order they were seen
+        foreach(param in result.order) {
+            if(param.kind == parameter.HELP) {
+                program.out.out(help_page(path));
+                throw new cli_exit(0);
+            }
+            if(param.kind == parameter.VERSION) {
+                program.out.out(program.program_name + ", version " + program.program_version);
+                throw new cli_exit(0);
+            }
+        }
+        // then the parameters in the order they were seen, then the others
+        done := new list<string>();
+        foreach(param in result.order) {
+            if(!done.contains(param.name)) { done.add(param.name); fill_one(param, result, instance); }
+        }
+        foreach(param in all) {
+            if(!done.contains(param.name)) { done.add(param.name); fill_one(param, result, instance); }
+        }
+    }
+
+    private def fill_one(param: parameter, result: parse_result, instance: object?) {
+        if(param.kind == parameter.HELP || param.kind == parameter.VERSION) { return; }
+        tokens := result.texts_of(param);
+        from_env : bool = false;
+        if(tokens == null && param.envvar != "") {
+            found := environment.value(param.envvar);
+            if(found != null && found!!.size() > 0) {
+                from_env = true;
+                if(param.multiple || param.nargs != 1) {
+                    tokens = text_wrap.words(found!!);
+                } else {
+                    one := new list<string>();
+                    one.add(found!!);
+                    tokens = one;
+                }
+            }
+        }
+        if(tokens == null || (tokens!!.size() == 0 && (param.multiple || param.nargs != 1))) {
+            if(param.required) {
+                throw new missing_parameter(param.kind_name(), param.error_hint(), param.missing_extra());
+            }
+            return;
+        }
+        if(instance == null) { return; }
+        try {
+            if(param.kind == parameter.COUNT && from_env) {
+                param.field!!.write(instance, param.to_integer(tokens!!.at(0)));
+            } else {
+                param.assign(instance!!, tokens!!);
+            }
+        } catch(e: bad_parameter) {
+            if(e.hint == "") { e.hint = param.error_hint(); }
+            throw e;
+        }
+    }
+
+    /** call run() of the object, when the class has one; a whole number it gives is the exit code. A usage_error it throws is shown. */
+    private def invoke(program: cli_program, path: string, instance: object?) : _int64 {
+        if(instance == null || shape == null) { return 0; }
+        found := shape!!.function("run", 0);
+        if(found == null) { return 0; }
+        given : object? = null;
+        try {
+            given = found!!.call(instance);
+        } catch(e: usage_error) {
+            show_usage_error(program, path, e);
+            throw new cli_exit(2);
+        }
+        if(given == null || !found!!.result.is_number) { return 0; }
+        if(found!!.result.kind == type_info.DECIMAL) { return (given as double).value; }
+        return (given as long).value;
+    }
+
+    private def show_usage_error(program: cli_program, path: string, e: usage_error) {
+        program.out.err(usage_line(path));
+        names := help_names(program);
+        if(names.size() > 0) {
+            longest := names.at(0);
+            foreach(one in names) { if(one.size() > longest.size()) { longest = one; } }
+            program.out.err("Try '" + path + " " + longest + "' for help.");
+        }
+        program.out.err("");
+        message := e.get_message();
+        if(e is bad_parameter) { message = (e as bad_parameter).shown(); }
+        program.out.err("Error: " + message);
+    }
+
+    // ------------------------------------------------------------------ the help
+
+    /** the pieces after the program's name in the usage line: [OPTIONS], the arguments, COMMAND [ARGS]... */
+    def usage_pieces(program: cli_program) : string {
+        pieces := new list<string>();
+        pieces.add("[OPTIONS]");
+        foreach(param in params) {
+            if(param.is_argument()) { pieces.add(param.make_metavar()); }
+        }
+        if(children.size() > 0) { pieces.add("COMMAND [ARGS]..."); }
+        return io_strings.join(pieces, " ");
+    }
+
+    /** "Usage: mytool serve [OPTIONS] FOLDER" (several lines when it is long) */
+    def usage_line(path: string) : string {
+        f := new help_formatter(program!!.help_width);
+        f.write_usage(path, usage_pieces(program!!));
+        return strip_line_ends(f.text());
+    }
+
+    /** the whole help page for this command at `path` */
+    def help_page(path: string) : string {
+        p := program!!;
+        is_root : bool = path == p.program_name;
+        f := new help_formatter(p.help_width);
+        f.write_usage(path, usage_pieces(p));
+        // the text ends at a form feed (click: what follows is for other readers of the text)
+        text := help;
+        cut : _int64 = io_strings.index_of(text, 12);
+        if(cut >= 0) { text = io_strings.slice(text, 0, cut); }
+        if(text_wrap.words(text).size() > 0) {
+            f.write_paragraph();
+            f.indentation { it.write_text(text); };
+        }
+        arguments := new list<help_row>();
+        documented : bool = false;
+        options := new list<help_row>();
+        foreach(param in all_params(p, is_root)) {
+            if(param.is_argument()) {
+                if(param.help != "") { documented = true; }
+                arguments.add(param.help_record(p.show_defaults)!!);
+            } else {
+                row := param.help_record(p.show_defaults);
+                if(row != null) { options.add(row!!); }
+            }
+        }
+        if(documented) {
+            f.section("Positional arguments") { it.write_dl(arguments); };
+        }
+        if(options.size() > 0) {
+            f.section("Options") { it.write_dl(options); };
+        }
+        shown := new list<command_spec>();
+        foreach(one in children) { if(!one.is_hidden) { shown.add(one); } }
+        if(shown.size() > 0) {
+            shown.sort({ a: command_spec, b: command_spec -> (decimal) return io_strings.compare(a.name, b.name); });
+            widest : _int64 = 0;
+            foreach(one in shown) { if(one.name.size() > widest) { widest = one.name.size(); } }
+            limit : _int64 = f.width - 6 - widest;
+            rows := new list<help_row>();
+            foreach(one in shown) { rows.add(new help_row(one.name, text_wrap.short_help(one.help, limit))); }
+            f.section("Commands") { it.write_dl(rows); };
+        }
+        return strip_line_ends(f.text());
+    }
+
+    private static def strip_line_ends(text: string) : string {
+        end : _int64 = text.size();
+        while(end > 0 && text.data!![end - 1] == '\n') { end--; }
+        return io_strings.slice(text, 0, end);
+    }
+}
+
+/** turns an annotated field into a parameter: the kind from the annotation, the value's type from the field's type */
+class parameter_builder {
+    /** the parameter the field declares, or null for a field without @option, @flag, @count or @argument */
+    static def of(field: field_info, sample: object) : parameter? {
+        made : parameter? = null;
+        o := field.find<option>();
+        fl := field.find<flag>();
+        c := field.find<count>();
+        a := field.find<argument>();
+        if(o != null) {
+            made = new parameter(parameter.OPTION, field.name, field);
+            made!!.opts.add(option_names.long_option(o!!.name == "" ? dashed_name(field.name) : o!!.name));
+            if(o!!.short != "") { made!!.opts.add(option_names.short_option(o!!.short)); }
+            made!!.help = o!!.help;
+        } else if(fl != null) {
+            made = new parameter(parameter.FLAG, field.name, field);
+            made!!.opts.add(option_names.long_option(fl!!.name == "" ? dashed_name(field.name) : fl!!.name));
+            if(fl!!.short != "") { made!!.opts.add(option_names.short_option(fl!!.short)); }
+            made!!.help = fl!!.help;
+            switched_off := field.find<off>();
+            if(switched_off != null) {
+                made!!.secondary_opts.add(option_names.long_option(switched_off!!.name));
+                if(switched_off!!.short != "") { made!!.secondary_opts.add(option_names.short_option(switched_off!!.short)); }
+            }
+        } else if(c != null) {
+            made = new parameter(parameter.COUNT, field.name, field);
+            made!!.opts.add(option_names.long_option(c!!.name == "" ? dashed_name(field.name) : c!!.name));
+            if(c!!.short != "") { made!!.opts.add(option_names.short_option(c!!.short)); }
+            made!!.help = c!!.help;
+            made!!.has_range = true;
+            made!!.range_low = 0;
+            made!!.open_high = true;
+        } else if(a != null) {
+            made = new parameter(parameter.ARGUMENT, a!!.name == "" ? field.name : a!!.name, field);
+            made!!.opts.add(made!!.name);
+            made!!.help = a!!.help;
+            made!!.required = true;
+        } else {
+            return null;
+        }
+        p := made!!;
+        several := field.find<takes>();
+        if(several != null) {
+            if(several!!.count < 1) {
+                throw new illegal_state_exception("cli: the field `" + field.owner.full_name + "." + field.name + "`: @takes needs at least 1");
+            }
+            if(p.kind != parameter.OPTION && p.kind != parameter.ARGUMENT) {
+                throw new illegal_state_exception("cli: the field `" + field.owner.full_name + "." + field.name + "`: @takes goes with @option or @argument");
+            }
+            p.nargs = several!!.count;
+        }
+        detect_type(p, field.type, field);
+        if(p.kind == parameter.FLAG && p.value_type != parameter.BOOLEAN) {
+            throw new illegal_state_exception("cli: the field `" + field.owner.full_name + "." + field.name + "` has @flag but is not a bool");
+        }
+        if(p.kind == parameter.COUNT && p.value_type != parameter.INTEGER) {
+            throw new illegal_state_exception("cli: the field `" + field.owner.full_name + "." + field.name + "` has @count but is not a whole number");
+        }
+        if(field.has<rest>()) {
+            p.nargs = 0 - 1;
+            p.required = false;
+        }
+        if(p.nargs != 1 && !p.multiple) {
+            throw new illegal_state_exception("cli: the field `" + field.owner.full_name + "." + field.name + "` takes several values and must be a list");
+        }
+        if(field.has<optional>()) { p.required = false; }
+        if(field.has<required>()) { p.required = true; }
+        if(p.kind != parameter.ARGUMENT && !field.has<required>()) { p.required = false; }
+        ch := field.find<choices>();
+        if(ch != null) {
+            values := new list<string>();
+            foreach(value in ch!!.values) { values.add(value); }
+            p.choices = values;
+        }
+        if(field.has<case_insensitive>()) { p.case_sensitive = false; }
+        e := field.find<env>();
+        if(e != null) { p.envvar = e!!.name; }
+        p.is_hidden = field.has<hidden>();
+        p.show_default = field.has<show_default>();
+        m := field.find<metavar>();
+        if(m != null) { p.metavar = m!!.text; }
+        r := field.find<range>();
+        if(r != null) {
+            p.has_range = true;
+            p.range_low = r!!.low;
+            p.range_high = r!!.high;
+            p.open_high = false;
+        }
+        least := field.find<at_least>();
+        if(least != null) {
+            p.has_range = true;
+            p.range_low = least!!.low;
+            p.open_high = true;
+        }
+        read_default(p, field, sample);
+        return p;
+    }
+
+    /** "dry_run" -> "dry-run" */
+    static def dashed_name(field_name: string) : string {
+        return io_strings.replace_char(field_name, '_', '-');
+    }
+
+    /** what one value is, from the field's type; a list makes the parameter take every occurrence */
+    private static def detect_type(p: parameter, type: type_info, field: field_info) {
+        if(type.is_array) { unsupported(field); }
+        if(type.is_number) {
+            if(type.kind == type_info.UINT8) { p.value_type = parameter.BOOLEAN; }
+            else if(type.kind == type_info.DECIMAL) { p.value_type = parameter.FLOAT; }
+            else { p.value_type = parameter.INTEGER; }
+            return;
+        }
+        if(type.is_text) { p.value_type = parameter.TEXT; return; }
+        if(!type.is_class) { unsupported(field); }
+        held := type.class_of()!!;
+        if(held.full_name == "std.io#file") { p.value_type = parameter.FILE; return; }
+        if(held.is_enum) { p.value_type = parameter.TEXT; p.enum_class = held; return; }
+        if(io_strings.starts_with(held.full_name, "std#list<")) {
+            if(p.multiple) { unsupported(field); }
+            p.multiple = true;
+            inner := type.arguments();
+            if(inner.size() != 1) { unsupported(field); }
+            detect_type(p, inner.at(0), field);
+            if(p.enum_class != null) { unsupported(field); }
+            return;
+        }
+        unsupported(field);
+    }
+
+    private static def unsupported(field: field_info) {
+        throw new illegal_state_exception("cli: the field `" + field.owner.full_name + "." + field.name + "` holds a `" + field.type.name
+            + "`: a command line value is a whole number, a decimal, a bool, a string, a file, an enum, or a list of those");
+    }
+
+    /** the field's value before anything is parsed, as the help shows it */
+    private static def read_default(p: parameter, field: field_info, sample: object) {
+        if(p.kind == parameter.FLAG) {
+            p.default_on = field.number(sample) != 0;
+            return;
+        }
+        if(p.multiple) {
+            if(field.type.full_name == "std#list<std#string>") {
+                held : object? = field.read(sample);
+                if(held != null) {
+                    items := held as list<string>;
+                    if(items.size() > 0) { p.default_text = io_strings.join(items, ", "); }
+                }
+            }
+            return;
+        }
+        if(p.value_type == parameter.BOOLEAN) {
+            p.default_text = field.number(sample) != 0 ? "true" : "false";
+            return;
+        }
+        if(p.value_type == parameter.INTEGER || p.value_type == parameter.FLOAT) {
+            p.default_text = io_strings.number_to_string(field.number(sample));
+            return;
+        }
+        text := field.text(sample);
+        if(text == null) { return; }
+        if(p.value_type == parameter.TEXT && p.enum_class == null && text!!.size() == 0) {
+            p.default_text = "\"\"";
+            return;
+        }
+        p.default_text = text!!;
+    }
+}

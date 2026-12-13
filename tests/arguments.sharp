@@ -1,0 +1,410 @@
+mod cli_tests_arguments;
+
+import ( std.testing, std.io, std.system, cli, cli_tests )
+
+/**
+ * click's tests/test_arguments.py as named rows: an argument that takes the rest, one of two
+ * values, too many arguments, the names of arguments, values from the environment, empty and
+ * missing arguments, optional ones, the "Positional arguments" section, `--` before arguments that
+ * look like options, the order of filling when one argument takes the rest.
+ */
+
+@command("copy")
+class copy_many {
+    static seen : string = "";
+    @argument("src") @rest src : list<string> = new list<string>();
+    @argument("dst") dst : string = "";
+    def run() { seen = "src=" + io_strings.join(src, "|") + "\ndst=" + dst; }
+}
+
+@command("copy")
+class copy_point {
+    static seen : string = "";
+    @argument("name") name : string = "";
+    @argument("point") @takes(2) point : list<_int64> = new list<_int64>();
+    def run() { seen = "name=" + name + "\npoint=" + point.at(0) + "/" + point.at(1); }
+}
+
+@command("copy")
+class copy_one {
+    static seen : string = "";
+    @argument("x") x : string = "";
+    def run() { seen = x; }
+}
+
+@command("cmd")
+class dashed_argument {
+    static seen : string = "";
+    @argument("foo-bar") foo_bar : string = "";
+    def run() { seen = foo_bar; }
+}
+
+@command("cmd")
+class env_two {
+    static seen : string = "";
+    @option("arg") @takes(2) @env("X") arg : list<string> = new list<string>();
+    def run() { seen = "(" + io_strings.join(arg, ",") + ")"; }
+}
+
+@command("cmd")
+class env_rest {
+    static seen : string = "";
+    @argument("arg") @rest @env("X") arg : list<string> = new list<string>();
+    def run() { seen = "(" + io_strings.join(arg, ",") + ")"; }
+}
+
+@command("cmd")
+class rest_optional {
+    static seen : string = "";
+    @argument("arg") @rest arg : list<string> = new list<string>();
+    def run() { seen = "arg:" + io_strings.join(arg, "|"); }
+}
+
+@command("cmd")
+class rest_required {
+    @argument("arg") @rest @required arg : list<string> = new list<string>();
+    def run() { }
+}
+
+@command("cmd")
+class one_required {
+    @argument("arg") arg : string = "";
+    def run() { }
+}
+
+@command("cli")
+class one_optional {
+    static seen : string = "";
+    @argument("f") @optional f : string = "test";
+    def run() { seen = f; }
+}
+
+@command("cli")
+class documented {
+    @argument("name", "The name to print") name : string = "";
+    @option("count", "", "number of greetings") count : _int64 = 1;
+    def run() { }
+}
+
+@command("cli")
+class options_only {
+    @option("count", "", "number of greetings") count : _int64 = 1;
+    def run() { }
+}
+
+@command("cli")
+class one_documented {
+    @argument("src", "Source path") src : string = "";
+    @argument("dst") dst : string = "";
+    @argument("extra") @rest extra : list<string> = new list<string>();
+    def run() { }
+}
+
+@command("cli")
+class none_documented {
+    @argument("src") src : string = "";
+    @argument("dst") dst : string = "";
+    def run() { }
+}
+
+@command("cmd")
+class eats_options {
+    static seen : string = "";
+    @option("f") f : string = "";
+    @argument("files") @rest files : list<string> = new list<string>();
+    def run() {
+        lines := new list<string>();
+        lines.add_all(files);
+        lines.add(f);
+        seen = io_strings.join(lines, "\n");
+    }
+}
+
+@command("cmd")
+class star_first {
+    static seen : string = "";
+    @argument("a") @rest a : list<string> = new list<string>();
+    @argument("b") b : string = "";
+    @argument("c") c : string = "";
+    def run() { seen = "(" + io_strings.join(a, ",") + ")\n" + b + "\n" + c; }
+}
+
+@command("cmd")
+class star_then_pair {
+    static seen : string = "";
+    @argument("a") @rest a : list<string> = new list<string>();
+    @argument("b") b : string = "";
+    @argument("c") @takes(2) c : list<string> = new list<string>();
+    def run() { seen = "(" + io_strings.join(a, ",") + ")\n" + b + "\n(" + io_strings.join(c, ",") + ")"; }
+}
+
+@command("cli")
+class cities_unit_day {
+    static seen : string = "";
+    @argument("cities") @rest cities : list<string> = new list<string>();
+    @argument("unit") @optional unit : string = "celsius";
+    @argument("day") day : string = "";
+    def run() { seen = "cities=(" + io_strings.join(cities, ",") + ") unit=" + unit + " day=" + day; }
+}
+
+@command("cli")
+class cities_day_unit {
+    static seen : string = "";
+    @argument("cities") @rest cities : list<string> = new list<string>();
+    @argument("day") day : string = "";
+    @argument("unit") @optional unit : string = "celsius";
+    def run() { seen = "cities=(" + io_strings.join(cities, ",") + ") day=" + day + " unit=" + unit; }
+}
+
+@command("cli")
+class optional_before_required_rest {
+    @argument("unit") @optional unit : string = "celsius";
+    @argument("cities") @rest @required cities : list<string> = new list<string>();
+    def run() { }
+}
+
+@command("cli")
+class day_then_cities {
+    static seen : string = "";
+    @argument("day") day : string = "";
+    @argument("cities") @rest cities : list<string> = new list<string>();
+    def run() { seen = "day=" + day + " cities=(" + io_strings.join(cities, ",") + ")"; }
+}
+
+@command("cli")
+class unit_then_cities {
+    static seen : string = "";
+    @argument("unit") @optional unit : string = "celsius";
+    @argument("cities") @rest cities : list<string> = new list<string>();
+    def run() { seen = "unit=" + unit + " cities=(" + io_strings.join(cities, ",") + ")"; }
+}
+
+@command("cmd")
+class pair_with_default {
+    static seen : string = "";
+    @argument("a") @takes(2) @optional a : list<_int64> = one_two();
+    def run() { seen = "(" + a.at(0) + "," + a.at(1) + ")"; }
+}
+
+def one_two() : list<_int64> {
+    made := new list<_int64>();
+    made.add(1);
+    made.add(2);
+    return made;
+}
+
+@command("cli")
+class group_with_arguments {
+    @argument("name") name : string = "";
+    @argument("val") val : string = "";
+    @option("opt") opt : string = "";
+}
+
+@command("cmd")
+class group_arg2 {
+    @argument("arg2") arg2 : string = "";
+    @option("opt2") opt2 : string = "";
+}
+
+@command("subcmd")
+class subcmd_leaf {
+    def run() { }
+}
+
+@command("cmd")
+class cmd_leaf {
+    def run() { }
+}
+
+tests "cli.arguments" {
+    tests "arity" {
+        test "an argument that takes the rest, before one that takes one" {
+            copy_many.seen = "";
+            shown := runs.of<copy_many>("foo.txt bar.txt dir");
+            expect(shown.code).should_be(0);
+            expect(copy_many.seen).should_be("src=foo.txt|bar.txt\ndst=dir");
+        }
+        test "an argument of two values" {
+            copy_point.seen = "";
+            shown := runs.of<copy_point>("peter 1 2");
+            expect(shown.code).should_be(0);
+            expect(copy_point.seen).should_be("name=peter\npoint=1/2");
+        }
+        test "one argument too many" {
+            copy_one.seen = "";
+            shown := runs.of<copy_one>("foo");
+            expect(shown.code).should_be(0);
+            expect(copy_one.seen).should_be("foo");
+            extra := runs.of<copy_one>("foo bar");
+            expect(extra.code).should_be(2);
+            expect_true(extra.has("Got unexpected extra argument (bar)"));
+            extras := runs.of<copy_one>("foo bar baz");
+            expect_true(extras.has("Got unexpected extra arguments (bar baz)"));
+        }
+        test "an argument's name with a dash is written FOO_BAR" {
+            dashed_argument.seen = "";
+            runs.of<dashed_argument>("value");
+            expect(dashed_argument.seen).should_be("value");
+            expect_true(runs.of<dashed_argument>("--help").has("Usage: cmd [OPTIONS] FOO_BAR"));
+        }
+        test "an argument of two values given one: the error names the metavar" {
+            pair_with_default.seen = "";
+            shown := runs.of<pair_with_default>("3");
+            expect(shown.code).should_be(2);
+            expect_true(shown.has("Argument '[A]...' requires 2 values but 1 was given."));
+            runs.of<pair_with_default>("");
+            expect(pair_with_default.seen).should_be("(1,2)");
+            runs.of<pair_with_default>("3 4");
+            expect(pair_with_default.seen).should_be("(3,4)");
+        }
+    }
+
+    tests "environment" {
+        test "an option of two values and an argument of the rest read the words of their variable" {
+            rows := new list<row>();
+            rows.add(new row("a b", "(a,b)"));
+            rows.add(new row("a", "Takes 2 values but 1 was given."));
+            rows.add(new row("a b c", "Takes 2 values but 3 were given."));
+            failed := new failures();
+            foreach(r in rows) {
+                vars := test_environment();
+                vars.put("X", r.args);
+                env_two.seen = "";
+                shown := runs.of<env_two>("");
+                failed.contains("X=" + r.args, shown.text + env_two.seen, r.expected);
+            }
+            vars := test_environment();
+            vars.put("X", "a b c");
+            env_rest.seen = "";
+            runs.of<env_rest>("");
+            failed.same("rest X=a b c", env_rest.seen, "(a,b,c)");
+            vars.put("X", "");
+            env_rest.seen = "";
+            runs.of<env_rest>("");
+            failed.same("rest X=", env_rest.seen, "()");
+            failed.none();
+        }
+        test "the variable only stands in when nothing was given" {
+            vars := test_environment();
+            vars.put("X", "a");
+            env_rest.seen = "";
+            runs.of<env_rest>("a b");
+            expect(env_rest.seen).should_be("(a,b)");
+            runs.of<env_rest>("");
+            expect(env_rest.seen).should_be("(a)");
+        }
+    }
+
+    tests "missing_and_optional" {
+        test "an argument of the rest may be empty, unless it is required" {
+            rest_optional.seen = "";
+            shown := runs.of<rest_optional>("");
+            expect(shown.code).should_be(0);
+            expect(rest_optional.seen).should_be("arg:");
+            required := runs.of<rest_required>("");
+            expect(required.code).should_be(2);
+            expect_true(required.has("Missing argument 'ARG...'"));
+        }
+        test "a missing argument" {
+            shown := runs.of<one_required>("");
+            expect(shown.code).should_be(2);
+            expect_true(shown.has("Missing argument 'ARG'."));
+        }
+        test "an optional argument keeps the field's value" {
+            one_optional.seen = "";
+            shown := runs.of<one_optional>("");
+            expect(shown.code).should_be(0);
+            expect(one_optional.seen).should_be("test");
+        }
+    }
+
+    tests "help" {
+        test "a documented argument makes the Positional arguments section, before the options" {
+            shown := runs.of<documented>("--help");
+            expect(shown.code).should_be(0);
+            expect_true(shown.has("Positional arguments:"));
+            expect_true(shown.has("NAME"));
+            expect_true(shown.has("The name to print"));
+            expect_true(shown.has("Options:"));
+            expect_true(shown.has("number of greetings"));
+            expect_true(io_strings.index_of_text(shown.text, "Positional arguments:", 0) < io_strings.index_of_text(shown.text, "Options:", 0));
+        }
+        test "no arguments, or none documented: no section" {
+            expect_false(runs.of<options_only>("--help").has("Positional arguments:"));
+            expect_false(runs.of<none_documented>("--help").has("Positional arguments:"));
+        }
+        test "one documented argument lists all of them" {
+            lines := runs.of<one_documented>("--help").lines();
+            start : _int64 = lines.index_of("Positional arguments:");
+            expect_true(start >= 0);
+            expect(joined(lines.sub_list(start, start + 4))).should_be("Positional arguments:\n  SRC         Source path\n  DST\n  [EXTRA]...");
+        }
+        test "a sub command's usage names the arguments of the commands above it" {
+            p := cli.program<group_with_arguments>().name("cli");
+            p.command<cmd_leaf>();
+            shown := runs.program(p, "foo bar cmd --help");
+            expect(shown.code).should_be(0);
+            expect_true(shown.has("Usage: cli NAME VAL cmd [OPTIONS]"));
+            nested := cli.program<group_with_arguments>().name("cli");
+            nested.command<group_arg2>() { it.command<subcmd_leaf>(); };
+            deeper := runs.program(nested, "arg1 arg2 cmd arg2 subcmd --help");
+            expect_true(deeper.has("Usage: cli NAME VAL cmd ARG2 subcmd [OPTIONS]"));
+        }
+    }
+
+    tests "ordering" {
+        test "-- ends the options: what follows are arguments" {
+            eats_options.seen = "";
+            runs.of<eats_options>("-- -foo bar");
+            expect(eats_options.seen).should_be("-foo\nbar\n");
+            runs.of<eats_options>("-f -x -- -foo bar");
+            expect(eats_options.seen).should_be("-foo\nbar\n-x");
+        }
+        test "an argument of the rest before others leaves them theirs" {
+            star_first.seen = "";
+            runs.of<star_first>("a b c");
+            expect(star_first.seen).should_be("(a)\nb\nc");
+            star_then_pair.seen = "";
+            runs.of<star_then_pair>("a b c d e f");
+            expect(star_then_pair.seen).should_be("(a,b,c)\nd\n(e,f)");
+        }
+        test "the rest, then an optional and a required argument: filled from the right" {
+            rows := new list<row>();
+            rows.add(new row("kelvin monday", "cities=() unit=kelvin day=monday"));
+            rows.add(new row("monday", "cities=() unit=celsius day=monday"));
+            failed := new failures();
+            foreach(r in rows) {
+                cities_unit_day.seen = "";
+                shown := runs.of<cities_unit_day>(r.args);
+                failed.code(r.args, shown.code, 0);
+                failed.same(r.args, cities_unit_day.seen, r.expected);
+            }
+            cities_day_unit.seen = "";
+            runs.of<cities_day_unit>("monday kelvin");
+            failed.same("monday kelvin", cities_day_unit.seen, "cities=() day=monday unit=kelvin");
+            missing := runs.of<cities_day_unit>("monday");
+            failed.code("monday", missing.code, 2);
+            failed.contains("monday", missing.text, "Missing argument 'DAY'.");
+            failed.none();
+        }
+        test "an optional argument before a required rest is ambiguous and refused" {
+            expect_throws<illegal_state_exception>() { runs.of<optional_before_required_rest>("paris"); };
+        }
+        test "a required argument before the rest, and an optional one before an optional rest" {
+            day_then_cities.seen = "";
+            runs.of<day_then_cities>("monday paris");
+            expect(day_then_cities.seen).should_be("day=monday cities=(paris)");
+            rows := new list<row>();
+            rows.add(new row("", "unit=celsius cities=()"));
+            rows.add(new row("kelvin", "unit=kelvin cities=()"));
+            rows.add(new row("kelvin paris london", "unit=kelvin cities=(paris,london)"));
+            failed := new failures();
+            foreach(r in rows) {
+                unit_then_cities.seen = "";
+                runs.of<unit_then_cities>(r.args);
+                failed.same(r.args, unit_then_cities.seen, r.expected);
+            }
+            failed.none();
+        }
+    }
+}

@@ -1,0 +1,427 @@
+mod cli;
+
+import ( std.io )
+
+/**
+ * The help page's layout: click's HelpFormatter. A page is written into a buffer piece by piece -
+ * the usage line, the description, the options table, the commands table - and read back as one
+ * text. Everything is wrapped to the width (78 by default: a terminal of 80 columns less two, which
+ * is what click uses when the terminal is wider than 80).
+ *
+ *     f := new help_formatter(60);
+ *     f.write_usage("cli", "[OPTIONS] NAME");
+ *     f.write_paragraph();
+ *     f.write_text("What the program does.");
+ *     f.section("Options") { it.write_dl(rows); };
+ *     f.text()
+ *
+ * The lines are broken between words only: a word wider than the line goes on a line of its own,
+ * a hyphenated word (an option name) is never cut. The same rules as Python's TextWrapper with
+ * break_long_words and break_on_hyphens off (text_wrap below).
+ */
+class help_formatter {
+    /** the width of the page, including the indentation */
+    width : _int64 = 78;
+    /** how much a section indents its lines */
+    indent_increment : _int64 = 2;
+    /** the current indentation, in spaces */
+    current_indent : _int64 = 0;
+    private buffer : string_builder = new string_builder();
+
+    help_formatter() { }
+
+    help_formatter(width: _int64) {
+        self->width = width;
+    }
+
+    /** add text as it is */
+    def write(text: string) {
+        buffer.append(text);
+    }
+
+    def indent() {
+        current_indent += indent_increment;
+    }
+
+    def dedent() {
+        current_indent -= indent_increment;
+    }
+
+    /** "Usage: prog args", the arguments wrapped and aligned under the first one; prog alone when there are none */
+    def write_usage(prog: string, args: string) {
+        write_usage(prog, args, "Usage: ");
+    }
+
+    def write_usage(prog: string, args: string, prefix: string) {
+        usage_prefix := io_strings.pad_left(prefix, current_indent, ' ') + prog + " ";
+        text_width : _int64 = width - current_indent;
+        if(args.size() == 0) {
+            write(rstrip_spaces(usage_prefix));
+            write("\n");
+            return;
+        }
+        if(text_width >= usage_prefix.size() + 20) {
+            indent := io_strings.repeat(" ", usage_prefix.size());
+            write(text_wrap.wrap(args, text_width, usage_prefix, indent));
+        } else {
+            write(usage_prefix);
+            write("\n");
+            at : _int64 = current_indent;
+            if(prefix.size() > at) { at = prefix.size(); }
+            indent := io_strings.repeat(" ", at + 4);
+            write(text_wrap.wrap(args, text_width, indent, indent));
+        }
+        write("\n");
+    }
+
+    /** "Options:" at the current indentation */
+    def write_heading(heading: string) {
+        write(io_strings.repeat(" ", current_indent) + heading + ":\n");
+    }
+
+    /** an empty line, unless nothing was written yet */
+    def write_paragraph() {
+        if(buffer.size() > 0) {
+            write("\n");
+        }
+    }
+
+    /** text re-wrapped at the current indentation; paragraphs (an empty line between them) are kept, see text_wrap.wrap_paragraphs */
+    def write_text(text: string) {
+        indent := io_strings.repeat(" ", current_indent);
+        write(text_wrap.wrap_paragraphs(text, width, indent, indent));
+        write("\n");
+    }
+
+    /**
+     * A definition list - the options and commands tables: two columns, the first at most `col_max`
+     * (30) wide, `col_spacing` (2) spaces between them. A first column that is wider puts its
+     * description on the next line.
+     */
+    def write_dl(rows: list<help_row>) {
+        write_dl(rows, 30, 2);
+    }
+
+    def write_dl(rows: list<help_row>, col_max: _int64, col_spacing: _int64) {
+        widest : _int64 = 0;
+        foreach(row in rows) {
+            if(row.term.size() > widest) { widest = row.term.size(); }
+        }
+        first_col : _int64 = widest;
+        if(first_col > col_max) { first_col = col_max; }
+        first_col += col_spacing;
+        foreach(row in rows) {
+            write(io_strings.repeat(" ", current_indent) + row.term);
+            if(row.text.size() == 0) {
+                write("\n");
+                continue;
+            }
+            if(row.term.size() <= first_col - col_spacing) {
+                write(io_strings.repeat(" ", first_col - row.term.size()));
+            } else {
+                write("\n");
+                write(io_strings.repeat(" ", first_col + current_indent));
+            }
+            text_width : _int64 = width - first_col - 2;
+            if(text_width < 10) { text_width = 10; }
+            lines := io_strings.split_lines(text_wrap.wrap_paragraphs(row.text, text_width, "", ""));
+            if(lines.size() > 0) {
+                write(lines.at(0) + "\n");
+                for(i : _int64 = 1; i < lines.size(); i++) {
+                    write(io_strings.repeat(" ", first_col + current_indent) + lines.at(i) + "\n");
+                }
+            } else {
+                write("\n");
+            }
+        }
+    }
+
+    /** a paragraph, a heading, and the block indented under it */
+    def section(name: string, block: (help_formatter)()) {
+        write_paragraph();
+        write_heading(name);
+        indent();
+        block(self);
+        dedent();
+    }
+
+    /** the block at one more level of indentation */
+    def indentation(block: (help_formatter)()) {
+        indent();
+        block(self);
+        dedent();
+    }
+
+    /** everything written so far */
+    def text() : string {
+        return buffer.to_string()!!;
+    }
+
+    private static def rstrip_spaces(text: string) : string {
+        end : _int64 = text.size();
+        while(end > 0 && text.data!![end - 1] == ' ') { end--; }
+        return io_strings.slice(text, 0, end);
+    }
+}
+
+/** one row of a definition list: the term on the left ("-p, --port INTEGER"), the text on the right */
+class help_row {
+    term : string;
+    text : string;
+
+    help_row(term: string, text: string) {
+        self->term = term;
+        self->text = text;
+    }
+}
+
+/**
+ * Wrapping text to a width, the way Python's textwrap does it with break_long_words and
+ * break_on_hyphens off: lines are broken between words only, a word wider than the line stands on
+ * a line of its own, white space between words becomes one space, and the indentation counts
+ * towards the width. Static functions.
+ */
+class text_wrap {
+    /** the words of `text`: runs of anything that is not white space */
+    static def words(text: string) : list<string> {
+        found := new list<string>();
+        n : _int64 = text.size();
+        start : _int64 = 0 - 1;
+        for(i : _int64 = 0; i <= n; i++) {
+            space : bool = i == n || character.is_whitespace(text.data!![i]);
+            if(space) {
+                if(start >= 0) { found.add(io_strings.slice(text, start, i)); start = 0 - 1; }
+            } else if(start < 0) {
+                start = i;
+            }
+        }
+        return found;
+    }
+
+    /** the chunks of `text`: words and the runs of white space between them, in order (Python's TextWrapper keeps both) */
+    static def chunks(text: string) : list<string> {
+        found := new list<string>();
+        n : _int64 = text.size();
+        start : _int64 = 0;
+        for(i : _int64 = 1; i <= n; i++) {
+            if(i == n || character.is_whitespace(text.data!![i]) != character.is_whitespace(text.data!![start])) {
+                found.add(io_strings.slice(text, start, i));
+                start = i;
+            }
+        }
+        return found;
+    }
+
+    private static def is_blank(chunk: string) : bool {
+        return chunk.size() == 0 || character.is_whitespace(chunk.data!![0]);
+    }
+
+    /**
+     * `text` as one paragraph wrapped to `width`: the first line starts with `initial`, every
+     * other with `subsequent`. White space between words is kept as it is inside a line and
+     * dropped at the ends of the lines. A text without words gives "".
+     */
+    static def wrap(text: string, width: _int64, initial: string, subsequent: string) : string {
+        if(width <= 0) { throw new illegal_argument_exception("text_wrap: invalid width " + width + " (must be > 0)"); }
+        // the chunks as a stack, the first on top
+        stack := new list<string>();
+        all := chunks(text);
+        for(i : _int64 = all.size() - 1; i >= 0; i--) { stack.add(all.at(i)); }
+        lines := new list<string>();
+        while(stack.size() > 0) {
+            indent := lines.size() == 0 ? initial : subsequent;
+            room : _int64 = width - indent.size();
+            line := new list<string>();
+            length : _int64 = 0;
+            // white space at the start of a line that is not the first is dropped
+            if(lines.size() > 0 && is_blank(stack.at(stack.size() - 1))) { stack.pop_last(); }
+            while(stack.size() > 0) {
+                next := stack.at(stack.size() - 1);
+                if(length + next.size() > room) { break; }
+                line.add(stack.pop_last());
+                length += next.size();
+            }
+            // a chunk wider than the line: it goes on a line of its own, whole
+            if(stack.size() > 0 && stack.at(stack.size() - 1).size() > room && line.size() == 0) {
+                line.add(stack.pop_last());
+            }
+            // white space at the end of a line is dropped
+            if(line.size() > 0 && is_blank(line.at(line.size() - 1))) { line.pop_last(); }
+            if(line.size() > 0) { lines.add(indent + io_strings.join(line, "")); }
+        }
+        return io_strings.join(lines, "\n");
+    }
+
+    /**
+     * `text` as paragraphs, each wrapped on its own and separated by an empty line. A paragraph
+     * ends at an empty line; the indentation of its first line is kept for all its lines. A
+     * paragraph whose first line is "\b" alone (the backspace character, as click has it) is not
+     * re-wrapped: its lines are written as they are, indented.
+     */
+    static def wrap_paragraphs(text: string, width: _int64, initial: string, subsequent: string) : string {
+        paragraphs := new list<string>();
+        lines := io_strings.split_lines(expand_tabs(text));
+        buffer := new list<string>();
+        indent : _int64 = 0 - 1;
+        for(i : _int64 = 0; i <= lines.size(); i++) {
+            if(i == lines.size() || lines.at(i).size() == 0) {
+                if(buffer.size() > 0) {
+                    paragraphs.add(one_paragraph(buffer, indent < 0 ? 0 : indent, width, initial, subsequent));
+                    buffer = new list<string>();
+                }
+                indent = 0 - 1;
+                continue;
+            }
+            line := lines.at(i);
+            if(indent < 0) {
+                stripped := lstrip(line);
+                indent = line.size() - stripped.size();
+                line = stripped;
+            }
+            buffer.add(line);
+        }
+        return io_strings.join(paragraphs, "\n\n");
+    }
+
+    private static def one_paragraph(buffer: list<string>, indent: _int64, width: _int64, initial: string, subsequent: string) : string {
+        extra := io_strings.repeat(" ", indent);
+        if(io_strings.trim(buffer.at(0)) == "\b") {
+            raw := new list<string>();
+            for(i : _int64 = 1; i < buffer.size(); i++) {
+                raw.add((i == 1 ? initial : subsequent) + extra + buffer.at(i));
+            }
+            return io_strings.join(raw, "\n");
+        }
+        return wrap(io_strings.join(buffer, " "), width, initial + extra, subsequent + extra);
+    }
+
+    /**
+     * The first sentence of `text`, at most `limit` characters, "..." where it was cut (click's
+     * short help of a command: _make_default_short_help). Only the first paragraph counts, a period
+     * ends the sentence when the text ends there or the next word does not start in lower case.
+     */
+    static def short_help(text: string, limit: _int64) : string {
+        first := text;
+        cut : _int64 = io_strings.index_of_text(text, "\n\n", 0);
+        if(cut >= 0) { first = io_strings.slice(text, 0, cut); }
+        all := words(first);
+        if(all.size() > 0 && all.at(0) == "\b") { all.remove_at(0); }
+        if(all.size() == 0) { return ""; }
+        last : _int64 = all.size() - 1;
+        for(i : _int64 = 0; i <= last; i++) {
+            word := all.at(i);
+            if(io_strings.ends_with(word, ".") && (i == last || !is_lower(all.at(i + 1).data!![0]))) {
+                while(all.size() > i + 1) { all.pop_last(); }
+                break;
+            }
+        }
+        joined := io_strings.join(all, " ");
+        if(joined.size() <= limit) { return joined; }
+        if(limit < 3) { return "..."; }
+        while(all.size() > 0 && io_strings.join(all, " ").size() + 3 > limit) { all.pop_last(); }
+        return io_strings.join(all, " ") + "...";
+    }
+
+    /** every tab replaced by spaces up to the next multiple of 8 (Python's str.expandtabs) */
+    static def expand_tabs(text: string) : string {
+        if(io_strings.index_of(text, 9) < 0) { return text; }
+        made := new string_builder();
+        column : _int64 = 0;
+        for(i : _int64 = 0; i < text.size(); i++) {
+            ch : _int64 = text.data!![i];
+            if(ch == 9) {
+                spaces : _int64 = 8 - (column % 8);
+                made.append(io_strings.repeat(" ", spaces));
+                column += spaces;
+            } else {
+                made.append_char(ch);
+                column++;
+                if(ch == '\n' || ch == '\r') { column = 0; }
+            }
+        }
+        return made.to_string()!!;
+    }
+
+    private static def lstrip(text: string) : string {
+        start : _int64 = 0;
+        while(start < text.size() && character.is_whitespace(text.data!![start])) { start++; }
+        return io_strings.slice(text, start, text.size());
+    }
+
+    private static def is_lower(ch: _int64) : bool {
+        return ch >= 'a' && ch <= 'z';
+    }
+}
+
+/**
+ * "Did you mean ...?": the names close to a misspelt one, as Python's difflib.get_close_matches
+ * finds them (the ratio of Ratcliff/Obershelp, at least 0.6, the best three).
+ */
+class close_matches {
+    /** the up to three of `candidates` that are at least 60% like `word`, best first */
+    static def of(word: string, candidates: list<string>) : list<string> {
+        scored := new list<string>();
+        scores := new list<decimal>();
+        foreach(candidate in candidates) {
+            score := ratio(word, candidate);
+            if(score >= 0.6) {
+                scored.add(candidate);
+                scores.add(score);
+            }
+        }
+        // the three best; a tie is broken by the text (the larger text first, as Python's heapq.nlargest does)
+        best := new list<string>();
+        taken := new list<_int64>();
+        while(best.size() < 3 && best.size() < scored.size()) {
+            pick : _int64 = 0 - 1;
+            for(i : _int64 = 0; i < scored.size(); i++) {
+                if(taken.contains(i)) { continue; }
+                if(pick < 0 || scores.at(i) > scores.at(pick)
+                    || (scores.at(i) == scores.at(pick) && io_strings.compare(scored.at(i), scored.at(pick)) > 0)) {
+                    pick = i;
+                }
+            }
+            taken.add(pick);
+            best.add(scored.at(pick));
+        }
+        return best;
+    }
+
+    /** the possibilities as click words them: "Did you mean '--count'?" or "(Did you mean one of: '--bound', '--count'?)" */
+    static def worded(found: list<string>) : string {
+        sorted := new list<string>();
+        sorted.add_all(found);
+        io_strings.sort(sorted);
+        quoted := new list<string>();
+        foreach(one in sorted) { quoted.add("'" + one + "'"); }
+        joined := io_strings.join(quoted, ", ");
+        if(found.size() == 1) { return "Did you mean " + joined + "?"; }
+        return "(Did you mean one of: " + joined + "?)";
+    }
+
+    /** 2 * matching characters / (|a| + |b|): the longest common block, then the same left and right of it */
+    static def ratio(a: string, b: string) : decimal {
+        total : _int64 = a.size() + b.size();
+        if(total == 0) { return 1.0; }
+        matched : _int64 = matching(a.data!!, 0, a.size(), b.data!!, 0, b.size());
+        return 2.0 * matched / total;
+    }
+
+    private static def matching(a: _int8[], a_low: _int64, a_high: _int64, b: _int8[], b_low: _int64, b_high: _int64) : _int64 {
+        if(a_low >= a_high || b_low >= b_high) { return 0; }
+        best_i : _int64 = a_low;
+        best_j : _int64 = b_low;
+        best_size : _int64 = 0;
+        for(i : _int64 = a_low; i < a_high; i++) {
+            for(j : _int64 = b_low; j < b_high; j++) {
+                k : _int64 = 0;
+                while(i + k < a_high && j + k < b_high && a[i + k] == b[j + k]) { k++; }
+                if(k > best_size) { best_i = i; best_j = j; best_size = k; }
+            }
+        }
+        if(best_size == 0) { return 0; }
+        return best_size
+            + matching(a, a_low, best_i, b, b_low, best_j)
+            + matching(a, best_i + best_size, a_high, b, best_j + best_size, b_high);
+    }
+}

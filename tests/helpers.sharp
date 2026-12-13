@@ -1,0 +1,103 @@
+mod cli_tests;
+
+import ( std.testing, std.io, cli )
+
+/** what one run of a program gave: the exit code and everything it wrote */
+class outcome {
+    code : _int64;
+    text : string;
+
+    outcome(code: _int64, text: string) {
+        self->code = code;
+        self->text = text;
+    }
+
+    /** the lines written, without their line ends */
+    def lines() : list<string> {
+        return io_strings.split_lines(text);
+    }
+
+    /** was `part` written? */
+    def has(part: string) : bool {
+        return io_strings.contains(text, part);
+    }
+}
+
+/** running programs in tests: the output is captured, the arguments are the words of a line */
+class runs {
+    /** the words of `line` split at single blanks ("" gives none) */
+    static def split(line: string) : list<string> {
+        if(line == "") { return new list<string>(); }
+        return io_strings.split(line, ' ');
+    }
+
+    /** run the program of the one command `t` with the words of `line` */
+    static def of<t>(line: string) : outcome {
+        return program(cli.program<t>(), line);
+    }
+
+    /** the same, the help `width` wide */
+    static def of<t>(line: string, width: _int64) : outcome {
+        return program(cli.program<t>().width(width), line);
+    }
+
+    /** run a prepared program with the words of `line`; what it wrote is captured */
+    static def program(p: cli_program, line: string) : outcome {
+        shown := new captured_output();
+        code := p.output(shown).run(split(line));
+        return new outcome(code, shown.text());
+    }
+}
+
+/** one row of a table-driven test: the command line and what is expected of it */
+class row {
+    args : string;
+    expected : string;
+
+    row(args: string, expected: string) {
+        self->args = args;
+        self->expected = expected;
+    }
+}
+
+/** the rows that failed, named; checked once at the end of the test so that every failing row is listed */
+class failures {
+    private found : list<string> = new list<string>();
+
+    failures() { }
+
+    /** the row `name` failed: it gave `got` */
+    def add(name: string, got: string) {
+        found.add("[" + name + "] " + got);
+    }
+
+    /** `got` must equal `expected` */
+    def same(name: string, got: string, expected: string) {
+        if(got != expected) { found.add("[" + name + "] got <" + got + "> expected <" + expected + ">"); }
+    }
+
+    /** `text` must contain `part` */
+    def contains(name: string, text: string, part: string) {
+        if(!io_strings.contains(text, part)) { found.add("[" + name + "] <" + part + "> is not in:\n" + text); }
+    }
+
+    /** `text` must not contain `part` */
+    def lacks(name: string, text: string, part: string) {
+        if(io_strings.contains(text, part)) { found.add("[" + name + "] <" + part + "> should not be in:\n" + text); }
+    }
+
+    /** the exit code must be `expected` */
+    def code(name: string, got: _int64, expected: _int64) {
+        if(got != expected) { found.add("[" + name + "] exit code " + got + " expected " + expected); }
+    }
+
+    /** the one check of the test: no row failed */
+    def none() {
+        expect(io_strings.join(found, "\n")).should_be("");
+    }
+}
+
+/** the lines of `text` joined with "\n", for comparing a page against its expected lines */
+def joined(lines: list<string>) : string {
+    return io_strings.join(lines, "\n");
+}

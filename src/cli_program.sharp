@@ -1,0 +1,134 @@
+mod cli;
+
+import ( std.io )
+
+/**
+ * A program: its name, version and settings, its root command, and the running of it. Made with
+ * `cli.program { ... }` (a root that only holds sub commands) or `cli.program<serve>()` (the class
+ * is the program); `run(args)` gives the exit code.
+ *
+ *     p := cli.program { it.name("mytool"); it.version("1.0.0"); it.command<serve>(); it.command<build>(); };
+ *     code := p.run(args);
+ *
+ *     name("mytool")          the first word of the usage line (the root command's name by default)
+ *     version("1.0.0")        adds --version, which prints "mytool, version 1.0.0"
+ *     help("...")             the description of the root (the class's @command text otherwise)
+ *     width(60)               the width of the help, 78 by default (a terminal of 80 columns, less two)
+ *     defaults_shown()        every option's help ends with "[default: ...]" (@show_default does it for one)
+ *     help_option("-h")       the name(s) of the help option instead of --help; help_option("-h", "--help") for two
+ *     output(o)               where help and errors go: a cli_output, the console by default
+ *
+ * Exit codes: 0 when the command ran (or --help / --version were answered), 2 for a usage error
+ * (the usage line, "Try 'mytool --help' for help." and "Error: ..." are written to the output's
+ * error lines), 1 when the command threw a cli_exception ("Error: <message>"). What a command's
+ * run() returns, when it is a number, is the exit code. Any other exception is not caught.
+ */
+class cli_program {
+    /** the root command: the class given to program<t>(), or a nameless holder of sub commands */
+    root : command_spec;
+    /** the first word of the usage line */
+    program_name : string = "";
+    /** "" for a program without --version */
+    program_version : string = "";
+    help_width : _int64 = 78;
+    show_defaults : bool = false;
+    help_option_names : list<string> = new list<string>();
+    out : cli_output = new console_output();
+
+    /** a program whose root only holds sub commands */
+    cli_program() {
+        root = new command_spec("program");
+        help_option_names.add("--help");
+    }
+
+    /** a program whose root is a command */
+    cli_program(root: command_spec) {
+        self->root = root;
+        help_option_names.add("--help");
+    }
+
+    def name(text: string) : self {
+        program_name = text;
+        return self;
+    }
+
+    def version(text: string) : self {
+        program_version = text;
+        return self;
+    }
+
+    /** the description of the root, shown by --help */
+    def help(text: string) : self {
+        root.help = text;
+        return self;
+    }
+
+    def width(columns: _int64) : self {
+        if(columns < 1) { throw new illegal_argument_exception("cli: the width must be at least 1"); }
+        help_width = columns;
+        return self;
+    }
+
+    /** show "[default: ...]" for every option that has a default */
+    def defaults_shown() : self {
+        show_defaults = true;
+        return self;
+    }
+
+    /** the one name of the help option ("-h", "/?"); "" for no help option at all */
+    def help_option(name: string) : self {
+        help_option_names = new list<string>();
+        if(name != "") { help_option_names.add(name); }
+        return self;
+    }
+
+    /** two names for the help option: help_option("-h", "--help") */
+    def help_option(first: string, second: string) : self {
+        help_option_names = new list<string>();
+        help_option_names.add(first);
+        help_option_names.add(second);
+        return self;
+    }
+
+    /** where help and errors are written */
+    def output(target: cli_output) : self {
+        out = target;
+        return self;
+    }
+
+    /** add a sub command to the root: the command the class `t` describes */
+    def command<t>() : command_spec {
+        return root.command<t>();
+    }
+
+    /** add a sub command and fill it in the block (its own sub commands) */
+    def command<t>(block: (command_spec)()) : command_spec {
+        return root.command<t>(block);
+    }
+
+    /** parse and run; the exit code */
+    def run(args: string[]) : _int64 {
+        all := new list<string>();
+        foreach(arg in args) { all.add(arg); }
+        return run(all);
+    }
+
+    /** parse and run; the exit code */
+    def run(args: list<string>) : _int64 {
+        if(program_name == "") { program_name = root.name; }
+        try {
+            return root.run(self, program_name, args, null);
+        } catch(done: cli_exit) {
+            return done.code;
+        } catch(failed: cli_exception) {
+            out.err("Error: " + failed.get_message());
+            return failed.exit_code;
+        }
+    }
+
+    /** the help page of the root command, as --help prints it */
+    def help_text() : string {
+        if(program_name == "") { program_name = root.name; }
+        return root.help_page_for(self, program_name);
+    }
+}

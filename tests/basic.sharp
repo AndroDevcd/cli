@@ -1,0 +1,399 @@
+mod cli_tests_basic;
+
+import ( std.testing, std.io, cli, cli_tests )
+
+/**
+ * click's tests/test_basic.py as named rows: one command and its help, text / integer / float /
+ * boolean options, flags with two names, choices on options, arguments and enums, a required
+ * option, hidden options and commands, the summary line of a command, the version, exit codes.
+ */
+
+@command("cli", "Hello World!")
+class hello {
+    static ran : _int64 = 0;
+    def run() { ran++; }
+}
+
+@command("cli")
+class string_option {
+    static seen : string = "";
+    @option("--s") s : string = "no value";
+    def run() { seen = "S:[" + s + "]"; }
+}
+
+@command("cli")
+class int_option {
+    static seen : string = "";
+    @option("--i") i : _int64 = 42;
+    def run() { seen = "I:[" + (i * 2) + "]"; }
+}
+
+@command("cli")
+class float_option {
+    static seen : string = "";
+    @option("--f") f : decimal = 42.0;
+    def run() { seen = "F:[" + f + "]"; }
+}
+
+@command("cli")
+class switch_on {
+    static seen : string = "";
+    @flag("on") @off("off") on : bool = true;
+    def run() { seen = on ? "true" : "false"; }
+}
+
+@command("cli")
+class switch_off {
+    static seen : string = "";
+    @flag("on") @off("off") on : bool = false;
+    def run() { seen = on ? "true" : "false"; }
+}
+
+@command("cli")
+class shout_switch {
+    static seen : string = "";
+    @flag("shout", "s") @off("no-shout", "S") shout : bool = false;
+    def run() { seen = shout ? "true" : "false"; }
+}
+
+@command("cli")
+class plain_flag {
+    static seen : string = "";
+    @flag("--f") f : bool = false;
+    def run() { seen = f ? "true" : "false"; }
+}
+
+@command("cli")
+class bool_option {
+    static seen : string = "";
+    @option("flag") flag : bool = false;
+    def run() { seen = flag ? "True" : "False"; }
+}
+
+@command("cli")
+class choice_option {
+    static seen : string = "";
+    @option("method") @choices({"foo", "bar", "baz"}) method : string = "";
+    def run() { seen = method; }
+}
+
+@command("cli")
+class choice_argument {
+    static seen : string = "";
+    @argument("method") @choices({"foo", "bar", "baz"}) method : string = "";
+    def run() { seen = method; }
+}
+
+enum method_kind { foo, bar, baz }
+
+@command("cli")
+class enum_argument {
+    static seen : string = "";
+    @argument("method") @case_insensitive method : method_kind = method_kind.foo;
+    def run() { seen = method.to_string(); }
+}
+
+@command("cli-variadic")
+class choice_variadic {
+    @argument("method") @rest @choices({"foo", "bar", "baz"}) method : list<string> = new list<string>();
+    def run() { }
+}
+
+@command("cli-optional")
+class choice_optional {
+    @argument("method") @optional @choices({"foo", "bar", "baz"}) method : string = "";
+    def run() { }
+}
+
+@command("cli")
+class required_option {
+    static seen : string = "";
+    @option("foo") @required foo : string = "";
+    def run() { seen = foo; }
+}
+
+@command("cli")
+class hidden_option {
+    @option("nope") @hidden nope : string = "";
+    @option("shown") shown : string = "";
+    def run() { }
+}
+
+@command("nope")
+@hidden
+class hidden_command {
+    def run() { }
+}
+
+@command("cmd", "Summary line without period\n\nHere is a sentence. And here too.")
+class summary_command {
+    def run() { }
+}
+
+@command("cli")
+class exit_three {
+    def run() : _int64 { return 3; }
+}
+
+@command("cli")
+class fails_loudly {
+    def run() { cli.fail("the disk is full"); }
+}
+
+@command("cli")
+class fails_usage {
+    def run() { cli.usage_fail("say which"); }
+}
+
+@command("cli")
+class file_options {
+    static seen : string = "";
+    @option("out", "o") out : file? = null;
+    @option("in") inputs : list<file> = new list<file>();
+    @argument("target") target : file = new file(".");
+    def run() {
+        names := new list<string>();
+        foreach(one in inputs) { names.add(one.name()); }
+        seen = (out == null ? "-" : out!!.name()) + " [" + io_strings.join(names, ",") + "] " + target.name();
+    }
+}
+
+def switch_rows() : list<row> {
+    rows := new list<row>();
+    rows.add(new row("--on", "true"));
+    rows.add(new row("--off", "false"));
+    rows.add(new row("", "default"));
+    return rows;
+}
+
+tests "cli.basic" {
+    tests "functionality" {
+        test "--help shows the description and runs nothing; no arguments run the command" {
+            hello.ran = 0;
+            shown := runs.of<hello>("--help");
+            expect(shown.code).should_be(0);
+            expect_true(shown.has("Hello World!"));
+            expect_true(shown.has("Show this message and exit."));
+            expect(hello.ran).should_be(0);
+            ran := runs.of<hello>("");
+            expect(ran.code).should_be(0);
+            expect(hello.ran).should_be(1);
+        }
+        test "run() gives the exit code; cli.fail is an error with code 1; cli.usage_fail a usage error with code 2" {
+            expect(runs.of<exit_three>("").code).should_be(3);
+            failed := runs.of<fails_loudly>("");
+            expect(failed.code).should_be(1);
+            expect(failed.text).should_be("Error: the disk is full\n");
+            usage := runs.of<fails_usage>("");
+            expect(usage.code).should_be(2);
+            expect(joined(usage.lines())).should_be("Usage: cli [OPTIONS]\nTry 'cli --help' for help.\n\nError: say which");
+        }
+    }
+
+    tests "typed_options" {
+        test "a string option: given, given with =, missing its value, empty" {
+            rows := new list<row>();
+            rows.add(new row("", "S:[no value]"));
+            rows.add(new row("--s=42", "S:[42]"));
+            rows.add(new row("--s", "Error: Option '--s' requires a value."));
+            rows.add(new row("--s=", "S:[]"));
+            rows.add(new row("--s abc", "S:[abc]"));
+            failed := new failures();
+            foreach(r in rows) {
+                string_option.seen = "";
+                shown := runs.of<string_option>(r.args);
+                failed.contains(r.args, shown.text + string_option.seen, r.expected);
+                failed.code(r.args, shown.code, io_strings.starts_with(r.expected, "Error:") ? 2 : 0);
+            }
+            failed.none();
+        }
+        test "an integer option: the default, a value, a text that is no number" {
+            rows := new list<row>();
+            rows.add(new row("", "I:[84]"));
+            rows.add(new row("--i=23", "I:[46]"));
+            rows.add(new row("--i -5", "I:[-10]"));
+            rows.add(new row("--i=x", "Error: Invalid value for '--i': 'x' is not a valid integer."));
+            rows.add(new row("--i=3.5", "Error: Invalid value for '--i': '3.5' is not a valid integer."));
+            failed := new failures();
+            foreach(r in rows) {
+                int_option.seen = "";
+                shown := runs.of<int_option>(r.args);
+                failed.contains(r.args, shown.text + int_option.seen, r.expected);
+            }
+            failed.none();
+        }
+        test "a float option: the default, a value, a text that is no number" {
+            rows := new list<row>();
+            rows.add(new row("", "F:[42]"));
+            rows.add(new row("--f=23.5", "F:[23.5]"));
+            rows.add(new row("--f=x", "Error: Invalid value for '--f': 'x' is not a valid float."));
+            failed := new failures();
+            foreach(r in rows) {
+                float_option.seen = "";
+                shown := runs.of<float_option>(r.args);
+                failed.contains(r.args, shown.text + float_option.seen, r.expected);
+            }
+            failed.none();
+        }
+        test "a file option, a repeated one and a file argument hold the paths as files; the help says FILENAME" {
+            file_options.seen = "";
+            shown := runs.of<file_options>("-o report.txt --in a.csv --in b.csv data");
+            expect(shown.code).should_be(0);
+            expect(file_options.seen).should_be("report.txt [a.csv,b.csv] data");
+            runs.of<file_options>("here");
+            expect(file_options.seen).should_be("- [] here");
+            help := runs.of<file_options>("--help");
+            expect_true(help.has("-o, --out FILENAME"));
+            expect_true(help.has("--in FILENAME"));
+            expect_true(help.has("Usage: cli [OPTIONS] TARGET"));
+        }
+        test "a bool option takes the words 1 true t yes y on and 0 false f no n off, in any case" {
+            trues := runs.split("1 true t yes y on True Yes ON");
+            falses := runs.split("0 false f no n off False No OFF");
+            failed := new failures();
+            foreach(word in trues) {
+                bool_option.seen = "";
+                runs.of<bool_option>("--flag " + word);
+                failed.same(word, bool_option.seen, "True");
+            }
+            foreach(word in falses) {
+                bool_option.seen = "";
+                runs.of<bool_option>("--flag " + word);
+                failed.same(word, bool_option.seen, "False");
+            }
+            shown := runs.of<bool_option>("--flag maybe");
+            failed.code("maybe", shown.code, 2);
+            failed.contains("maybe", shown.text, "Invalid value for '--flag': 'maybe' is not a valid boolean. Recognized values: , 0, 1, f, false, n, no, off, on, t, true, y, yes");
+            failed.none();
+        }
+    }
+
+    tests "flags" {
+        test "a flag with an on and an off name, with the default true and with the default false" {
+            failed := new failures();
+            foreach(r in switch_rows()) {
+                switch_on.seen = "";
+                runs.of<switch_on>(r.args);
+                failed.same("default true: " + r.args, switch_on.seen, r.expected == "default" ? "true" : r.expected);
+                switch_off.seen = "";
+                runs.of<switch_off>(r.args);
+                failed.same("default false: " + r.args, switch_off.seen, r.expected == "default" ? "false" : r.expected);
+            }
+            failed.none();
+        }
+        test "a flag with short names for on and off: the last occurrence wins, also when bundled" {
+            rows := new list<row>();
+            rows.add(new row("-s", "true"));
+            rows.add(new row("-S", "false"));
+            rows.add(new row("--no-shout", "false"));
+            rows.add(new row("-s -S", "false"));
+            rows.add(new row("-S --shout", "true"));
+            rows.add(new row("--no-shout -s --no-shout", "false"));
+            rows.add(new row("-sS", "false"));
+            rows.add(new row("-Ss", "true"));
+            failed := new failures();
+            foreach(r in rows) {
+                shout_switch.seen = "";
+                runs.of<shout_switch>(r.args);
+                failed.same(r.args, shout_switch.seen, r.expected);
+            }
+            failed.none();
+        }
+        test "the off name of a flag does not take a value" {
+            shown := runs.of<shout_switch>("--no-shout=1");
+            expect(shown.code).should_be(2);
+            expect_true(shown.has("Option '--no-shout' does not take a value."));
+        }
+        test "a plain flag is false until it is given" {
+            plain_flag.seen = "";
+            runs.of<plain_flag>("--f");
+            expect(plain_flag.seen).should_be("true");
+            runs.of<plain_flag>("");
+            expect(plain_flag.seen).should_be("false");
+        }
+    }
+
+    tests "choices" {
+        test "a choice option: a choice, a text that is none, the help" {
+            choice_option.seen = "";
+            runs.of<choice_option>("--method=foo");
+            expect(choice_option.seen).should_be("foo");
+            wrong := runs.of<choice_option>("--method=meh");
+            expect(wrong.code).should_be(2);
+            expect_true(wrong.has("Invalid value for '--method': 'meh' is not one of 'foo', 'bar', 'baz'."));
+            expect_true(runs.of<choice_option>("--help").has("--method [foo|bar|baz]"));
+        }
+        test "a choice argument: a choice, a text that is none, the help" {
+            choice_argument.seen = "";
+            runs.of<choice_argument>("foo");
+            expect(choice_argument.seen).should_be("foo");
+            wrong := runs.of<choice_argument>("meh");
+            expect(wrong.code).should_be(2);
+            expect_true(wrong.has("Invalid value for '{foo|bar|baz}': 'meh' is not one of 'foo', 'bar', 'baz'."));
+            expect_true(runs.of<choice_argument>("--help").has("{foo|bar|baz}"));
+        }
+        test "an enum argument has the enum's names as choices" {
+            enum_argument.seen = "";
+            runs.of<enum_argument>("bar");
+            expect(enum_argument.seen).should_be("bar");
+            runs.of<enum_argument>("BAZ");
+            expect(enum_argument.seen).should_be("baz");
+            wrong := runs.of<enum_argument>("meh");
+            expect(wrong.code).should_be(2);
+            expect_true(wrong.has("Invalid value for '{foo|bar|baz}': 'meh' is not one of 'foo', 'bar', 'baz'."));
+            expect_true(runs.of<enum_argument>("--help").has("{foo|bar|baz}"));
+        }
+        test "an optional choice argument reuses the brackets of its choices" {
+            variadic := runs.of<choice_variadic>("--help");
+            expect_true(variadic.has("Usage: cli-variadic [OPTIONS] [foo|bar|baz]...\n"));
+            expect_false(variadic.has("[[foo|bar|baz]]"));
+            optional := runs.of<choice_optional>("--help");
+            expect_true(optional.has("Usage: cli-optional [OPTIONS] [foo|bar|baz]\n"));
+            expect_false(optional.has("[[foo|bar|baz]]"));
+        }
+    }
+
+    tests "requirements_and_hiding" {
+        test "a required option that is missing" {
+            shown := runs.of<required_option>("");
+            expect(shown.code).should_be(2);
+            expect_true(shown.has("Missing option '--foo'"));
+            required_option.seen = "";
+            runs.of<required_option>("--foo bar");
+            expect(required_option.seen).should_be("bar");
+        }
+        test "a hidden option is not in the help" {
+            shown := runs.of<hidden_option>("--help");
+            expect(shown.code).should_be(0);
+            expect_false(shown.has("--nope"));
+            expect_true(shown.has("--shown"));
+        }
+        test "a hidden command is not in the commands table" {
+            p := cli.program { it.name("cli"); it.command<hidden_command>(); it.command<summary_command>(); };
+            shown := runs.program(p, "--help");
+            expect(shown.code).should_be(0);
+            expect_false(shown.has("nope"));
+            expect_true(shown.has("cmd"));
+        }
+        test "the commands table shows the first sentence of a command's help" {
+            p := cli.program { it.name("cli"); it.command<summary_command>(); };
+            shown := runs.program(p, "--help");
+            expect_true(shown.has("Summary line without period"));
+            expect_false(shown.has("Here is a sentence."));
+        }
+    }
+
+    tests "version" {
+        test "--version prints the name and the version and exits with 0" {
+            p := cli.program<hello>().name("mytool").version("1.0");
+            shown := runs.program(p, "--version");
+            expect(shown.code).should_be(0);
+            expect(shown.text).should_be("mytool, version 1.0\n");
+        }
+        test "without a version there is no --version" {
+            shown := runs.of<hello>("--version");
+            expect(shown.code).should_be(2);
+            expect_true(shown.has("No such option '--version'."));
+        }
+    }
+}

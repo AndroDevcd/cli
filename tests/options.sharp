@@ -1,0 +1,605 @@
+mod cli_tests_options;
+
+import ( std.testing, std.io, std.system, cli, cli_tests )
+
+/**
+ * click's tests/test_options.py as named rows: option prefixes, counting flags, unknown options and
+ * the names that are close, flags given a value, options of several values, bundled short flags,
+ * repeated options, values from the environment, negative numbers as values, Windows-style names,
+ * required options, choices in any case, the help of options with paragraphs and defaults.
+ */
+
+@command("cli")
+class prefixes {
+    static seen : string = "";
+    @flag("++foo", "", "das foo") foo : bool = false;
+    @flag("bar", "", "das bar") bar : bool = false;
+    def run() { seen = "foo=" + (foo ? "true" : "false") + " bar=" + (bar ? "true" : "false"); }
+}
+
+@command("cli")
+class counting {
+    static seen : string = "";
+    @count("verbose", "v", "Verbosity") @range(0, 3) v : _int64 = 0;
+    def run() { seen = "verbosity=" + v; }
+}
+
+@command("cli")
+class nothing_at_all {
+    def run() { }
+}
+
+@command("cli")
+class bound_and_count {
+    @option("bound") bound : string = "";
+    @option("count") count : string = "";
+    def run() { }
+}
+
+@command("cli")
+class flag_with_value {
+    @flag("flag") flag : bool = false;
+    def run() { }
+}
+
+@command("cli")
+class count_with_value {
+    @count("flag") flag : _int64 = 0;
+    def run() { }
+}
+
+@command("cli")
+class two_values {
+    static seen : string = "";
+    @option("point", "p") @takes(2) point : list<_int64> = new list<_int64>();
+    def run() { seen = io_strings.join(texts_of(point), ","); }
+}
+
+@command("cli")
+class three_values {
+    @option("point", "p") @takes(3) point : list<_int64> = new list<_int64>();
+    def run() { }
+}
+
+@command("cli")
+class bundled {
+    static seen : string = "";
+    @flag("a") a : bool = false;
+    @flag("b") b : bool = false;
+    @option("o") o : string = "";
+    def run() { seen = yes_no(a) + "," + yes_no(b) + "," + o; }
+}
+
+def yes_no(value: bool) : string {
+    if(value) { return "true"; }
+    return "false";
+}
+
+@command("cli")
+class messages {
+    static seen : string = "";
+    @option("message", "m") @required message : list<string> = new list<string>();
+    def run() { seen = io_strings.join(message, "\n"); }
+}
+
+@command("cmd")
+class env_many {
+    static seen : string = "";
+    @option("arg") @env("TEST_ARG") arg : list<string> = new list<string>();
+    def run() { seen = io_strings.join(arg, "|"); }
+}
+
+@command("cli")
+class env_path {
+    static seen : string = "";
+    @option("mypath") @env("MYPATH") mypath : string = "none";
+    def run() { seen = "mypath: " + mypath; }
+}
+
+@command("cli")
+class env_shout {
+    static seen : string = "";
+    @flag("shout") @off("no-shout") @env("SHOUT") shout : bool = false;
+    def run() { seen = shout ? "True" : "False"; }
+}
+
+@command("cli")
+class env_count {
+    static seen : string = "";
+    @count("verbose", "v") @env("VERBOSE") verbose : _int64 = 0;
+    def run() { seen = "" + verbose; }
+}
+
+@command("cmd")
+class multiple_default {
+    @option("arg1") @show_default arg1 : list<string> = defaults_foo_bar();
+    @option("arg2") @show_default arg2 : list<_int64> = new list<_int64>();
+    def run() { }
+}
+
+def defaults_foo_bar() : list<string> {
+    made := new list<string>();
+    made.add("foo");
+    made.add("bar");
+    return made;
+}
+
+def texts_of(numbers: list<_int64>) : list<string> {
+    made := new list<string>();
+    foreach(n in numbers) { made.add("" + n); }
+    return made;
+}
+
+@command("cli")
+class negatives {
+    static seen : string = "";
+    @option("num", "n") num : _int64 = 0;
+    @option("pair") @takes(2) pair : list<_int64> = new list<_int64>();
+    @option("many", "m") many : list<_int64> = new list<_int64>();
+    @flag("v") v : bool = false;
+    def run() { seen = "" + num + " (" + io_strings.join(texts_of(pair), ",") + ") (" + io_strings.join(texts_of(many), ",") + ")"; }
+}
+
+@command("cmd")
+class winstyle {
+    static seen : string = "";
+    @flag("/debug", "", "Enables or disables debug mode.") @off("/no-debug") debug : bool = false;
+    def run() { seen = debug ? "True" : "False"; }
+}
+
+@command("cmd")
+class legacy {
+    static seen : string = "";
+    @option("-whatever") whatever : string = "";
+    def run() { seen = whatever; }
+}
+
+@command("cli")
+class required_switch {
+    @flag("on") @off("off") @required on : bool = false;
+    def run() { }
+}
+
+@command("cmd")
+class required_choice {
+    @option("foo") @required @choices({"foo", "bar"}) foo : string = "";
+    def run() { }
+}
+
+@command("cli")
+class required_env {
+    @option("foo") @env("bar") @required foo : string = "";
+    def run() { }
+}
+
+@command("cmd")
+class fruit_any_case {
+    static seen : string = "";
+    @option("foo") @choices({"Orange", "Apple"}) @case_insensitive foo : string = "";
+    def run() { seen = foo; }
+}
+
+@command("cmd")
+class fruit_exact {
+    @option("foo") @choices({"Orange", "Apple"}) foo : string = "";
+    def run() { }
+}
+
+@command("cmd")
+class paragraphs {
+    @option("config", "C", "Configuration file to use.\n\n"
+        + "If not given, the environment variable CONFIG_FILE is consulted\n"
+        + "and used if set. If neither are given, a default configuration\n"
+        + "file is loaded.") @metavar("PATH") config : string = "";
+    def run() { }
+}
+
+@command("cli")
+class warnings_w {
+    static seen : string = "";
+    @flag("warnings") @off("no-warnings", "W") warnings : bool = true;
+    def run() { seen = warnings ? "True" : "False"; }
+}
+
+@command("cli")
+class warnings_w_on {
+    static seen : string = "";
+    @flag("warnings", "w") @off("no-warnings") warnings : bool = true;
+    def run() { seen = warnings ? "True" : "False"; }
+}
+
+@command("test")
+class cache_off {
+    @flag("cache", "", "Enable/Disable the cache.") @off("no-cache") @show_default cache : bool = false;
+    def run() { }
+}
+
+@command("test")
+class cache_on {
+    @flag("cache", "", "Enable/Disable the cache.") @off("no-cache") @show_default cache : bool = true;
+    def run() { }
+}
+
+@command("test")
+class single_flag_on {
+    @flag("cache", "", "Enable the cache.") @show_default cache : bool = true;
+    def run() { }
+}
+
+@command("test")
+class single_flag_off {
+    @flag("cache", "", "Enable the cache.") @show_default cache : bool = false;
+    def run() { }
+}
+
+@command("cli")
+class empty_default {
+    @option("limit") @show_default limit : string = "";
+    @option("a", "", "values") @show_default a : list<string> = new list<string>();
+    @option("port") @show_default port : _int64 = 8080;
+    def run() { }
+}
+
+enum hash_type { md5, sha1, sha256 }
+
+@command("cli")
+class enum_choice {
+    @option("g") @show_default g : hash_type = hash_type.sha1;
+    def run() { }
+}
+
+@command("cli")
+class duplicate_names {
+    @option("aardvark", "a") aardvark : string = "";
+    @option("avocado", "a") avocado : string = "";
+    def run() { }
+}
+
+tests "cli.options" {
+    tests "names" {
+        test "options may have other prefixes: ++foo beside --bar, and the help lists both" {
+            prefixes.seen = "";
+            shown := runs.of<prefixes>("++foo --bar");
+            expect(shown.code).should_be(0);
+            expect(prefixes.seen).should_be("foo=true bar=true");
+            help := runs.of<prefixes>("--help");
+            failed := new failures();
+            failed.contains("help", help.text, "  ++foo   das foo\n");
+            failed.contains("help", help.text, "  --bar   das bar\n");
+            failed.none();
+        }
+        test "a long option with one dash, with its value after a blank or an =" {
+            rows := new list<row>();
+            rows.add(new row("-whatever 42", "42"));
+            rows.add(new row("-whatever=23", "23"));
+            failed := new failures();
+            foreach(r in rows) {
+                legacy.seen = "";
+                runs.of<legacy>(r.args);
+                failed.same(r.args, legacy.seen, r.expected);
+            }
+            failed.none();
+        }
+        test "Windows-style names: /debug and /no-debug, with /? for the help" {
+            rows := new list<row>();
+            rows.add(new row("/debug", "True"));
+            rows.add(new row("/no-debug", "False"));
+            rows.add(new row("", "False"));
+            failed := new failures();
+            foreach(r in rows) {
+                winstyle.seen = "";
+                runs.program(cli.program<winstyle>().help_option("/?"), r.args);
+                failed.same(r.args, winstyle.seen, r.expected);
+            }
+            help := runs.program(cli.program<winstyle>().help_option("/?"), "/?");
+            failed.contains("/?", help.text, "/debug; /no-debug  Enables or disables debug mode.");
+            failed.contains("/?", help.text, "/?                 Show this message and exit.");
+            failed.none();
+        }
+        test "two options with the same short name are a programming error" {
+            expect_throws<illegal_state_exception>() { runs.of<duplicate_names>(""); };
+        }
+    }
+
+    tests "counting" {
+        test "a counting flag: -vvv is 3, too many is out of the range, none is 0, the help names it" {
+            rows := new list<row>();
+            rows.add(new row("-vvv", "verbosity=3"));
+            rows.add(new row("-v -v", "verbosity=2"));
+            rows.add(new row("--verbose --verbose", "verbosity=2"));
+            rows.add(new row("", "verbosity=0"));
+            rows.add(new row("-vvvv", "Invalid value for '-v' / '--verbose': 4 is not in the range 0<=x<=3."));
+            failed := new failures();
+            foreach(r in rows) {
+                counting.seen = "";
+                shown := runs.of<counting>(r.args);
+                failed.contains(r.args, shown.text + counting.seen, r.expected);
+            }
+            help := runs.of<counting>("--help");
+            failed.contains("--help", help.text, "-v, --verbose  Verbosity  [0<=x<=3]");
+            failed.none();
+        }
+    }
+
+    tests "unknown" {
+        test "an option nobody declared" {
+            rows := new list<row>();
+            rows.add(new row("--foo", "No such option '--foo'."));
+            rows.add(new row("-f", "No such option '-f'."));
+            failed := new failures();
+            foreach(r in rows) {
+                shown := runs.of<nothing_at_all>(r.args);
+                failed.code(r.args, shown.code, 2);
+                failed.contains(r.args, shown.text, r.expected);
+            }
+            failed.none();
+        }
+        test "the names that are close are suggested" {
+            rows := new list<row>();
+            rows.add(new row("--cat", "Did you mean '--count'?"));
+            rows.add(new row("--bounds", "(Did you mean one of: '--bound', '--count'?)"));
+            rows.add(new row("--bount", "(Did you mean one of: '--bound', '--count'?)"));
+            rows.add(new row("--xyz", "No such option '--xyz'.\n"));
+            failed := new failures();
+            foreach(r in rows) {
+                shown := runs.of<bound_and_count>(r.args);
+                failed.contains(r.args, shown.text, r.expected);
+            }
+            failed.none();
+        }
+    }
+
+    tests "values" {
+        test "a flag and a counter do not take a value" {
+            flag := runs.of<flag_with_value>("--flag=value");
+            expect(flag.code).should_be(2);
+            expect_true(flag.has("Error: Option '--flag' does not take a value."));
+            counter := runs.of<count_with_value>("--flag=value");
+            expect(counter.code).should_be(2);
+            expect_true(counter.has("Error: Option '--flag' does not take a value."));
+        }
+        test "an option of several values that gets too few" {
+            rows := new list<row>();
+            rows.add(new row("--point 1", "Option '--point' requires 2 values but 1 was given."));
+            rows.add(new row("-p1", "Option '-p' requires 2 values but 1 was given."));
+            rows.add(new row("--point", "Option '--point' requires 2 values."));
+            failed := new failures();
+            foreach(r in rows) {
+                shown := runs.of<two_values>(r.args);
+                failed.code(r.args, shown.code, 2);
+                failed.contains(r.args, shown.text, "Error: " + r.expected);
+            }
+            three := runs.of<three_values>("--point 1 2");
+            failed.contains("--point 1 2", three.text, "Error: Option '--point' requires 3 values but 2 were given.");
+            three = runs.of<three_values>("--point=1 2");
+            failed.contains("--point=1 2", three.text, "Error: Option '--point' requires 3 values but 2 were given.");
+            two_values.seen = "";
+            runs.of<two_values>("--point 1 2");
+            failed.same("--point 1 2", two_values.seen, "1,2");
+            failed.none();
+        }
+        test "short flags bundled, and a short option with its value attached" {
+            rows := new list<row>();
+            rows.add(new row("-ab", "true,true,"));
+            rows.add(new row("-ba", "true,true,"));
+            rows.add(new row("-abo value", "true,true,value"));
+            rows.add(new row("-abovalue", "true,true,value"));
+            rows.add(new row("-aovalue", "true,false,value"));
+            failed := new failures();
+            foreach(r in rows) {
+                bundled.seen = "";
+                shown := runs.of<bundled>(r.args);
+                failed.code(r.args, shown.code, 0);
+                failed.same(r.args, bundled.seen, r.expected);
+            }
+            failed.none();
+        }
+        test "a repeated option collects every value; required, it must come at least once" {
+            messages.seen = "";
+            shown := runs.of<messages>("-m foo -mbar");
+            expect(shown.code).should_be(0);
+            expect(messages.seen).should_be("foo\nbar");
+            missing := runs.of<messages>("");
+            expect(missing.code).should_be(2);
+            expect_true(missing.has("Error: Missing option '-m' / '--message'."));
+        }
+        test "a negative number is a value, not an option" {
+            rows := new list<row>();
+            rows.add(new row("--num -1", "-1 () ()"));
+            rows.add(new row("--num=-1", "-1 () ()"));
+            rows.add(new row("-n -1", "-1 () ()"));
+            rows.add(new row("-n-1", "-1 () ()"));
+            rows.add(new row("-vn -1", "-1 () ()"));
+            rows.add(new row("--pair -1 -2", "0 (-1,-2) ()"));
+            rows.add(new row("-m -1 -m -2", "0 () (-1,-2)"));
+            failed := new failures();
+            foreach(r in rows) {
+                negatives.seen = "";
+                shown := runs.of<negatives>(r.args);
+                failed.code(r.args, shown.code, 0);
+                failed.same(r.args, negatives.seen, r.expected);
+            }
+            failed.none();
+        }
+    }
+
+    tests "environment" {
+        test "a repeated option takes the words of its variable" {
+            vars := test_environment();
+            vars.put("TEST_ARG", "foo bar baz");
+            env_many.seen = "";
+            shown := runs.of<env_many>("");
+            expect(shown.code).should_be(0);
+            expect(env_many.seen).should_be("foo|bar|baz");
+        }
+        test "a variable that is set to nothing is not set" {
+            vars := test_environment();
+            vars.put("MYPATH", "");
+            env_path.seen = "";
+            runs.of<env_path>("");
+            expect(env_path.seen).should_be("mypath: none");
+            vars.put("MYPATH", "/tmp");
+            runs.of<env_path>("");
+            expect(env_path.seen).should_be("mypath: /tmp");
+            runs.of<env_path>("--mypath here");
+            expect(env_path.seen).should_be("mypath: here");
+        }
+        test "a flag reads its variable as a boolean, in any case and with blanks around" {
+            rows := new list<row>();
+            rows.add(new row("true", "True"));
+            rows.add(new row("false", "False"));
+            rows.add(new row("True", "True"));
+            rows.add(new row("FALSE", "False"));
+            rows.add(new row("TruE", "True"));
+            rows.add(new row("  true  ", "True"));
+            rows.add(new row("false   ", "False"));
+            rows.add(new row("1", "True"));
+            rows.add(new row("0", "False"));
+            rows.add(new row("t", "True"));
+            rows.add(new row("  T  ", "True"));
+            rows.add(new row("f", "False"));
+            rows.add(new row("y", "True"));
+            rows.add(new row("n", "False"));
+            rows.add(new row("yes", "True"));
+            rows.add(new row("no", "False"));
+            rows.add(new row("on", "True"));
+            rows.add(new row("off", "False"));
+            rows.add(new row("", "False"));
+            rows.add(new row(" ", "False"));
+            failed := new failures();
+            foreach(r in rows) {
+                vars := test_environment();
+                vars.put("SHOUT", r.args);
+                env_shout.seen = "";
+                runs.of<env_shout>("");
+                failed.same("SHOUT=<" + r.args + ">", env_shout.seen, r.expected);
+            }
+            other := test_environment();
+            other.put("NO_SHOUT", "True");
+            env_shout.seen = "";
+            runs.of<env_shout>("");
+            failed.same("NO_SHOUT", env_shout.seen, "False");
+            failed.none();
+        }
+        test "a flag's variable with a value that is no boolean is refused" {
+            words := new list<string>();
+            words.add("tr ue");
+            words.add("10");
+            words.add("0.0");
+            words.add("randomstring");
+            words.add("None");
+            words.add("i/o");
+            failed := new failures();
+            foreach(word in words) {
+                vars := test_environment();
+                vars.put("SHOUT", word);
+                shown := runs.of<env_shout>("");
+                failed.code(word, shown.code, 2);
+                failed.contains(word, shown.text, "Invalid value for '--shout': '" + word + "' is not a valid boolean.");
+            }
+            failed.none();
+        }
+        test "a counter reads its variable as a number" {
+            vars := test_environment();
+            vars.put("VERBOSE", "3");
+            env_count.seen = "";
+            runs.of<env_count>("");
+            expect(env_count.seen).should_be("3");
+            runs.of<env_count>("-vv");
+            expect(env_count.seen).should_be("2");
+        }
+        test "a required option is still missing when its variable is not set" {
+            test_environment();
+            shown := runs.of<required_env>("");
+            expect(shown.code).should_be(2);
+            expect_true(shown.has("Error: Missing option '--foo'."));
+        }
+    }
+
+    tests "required_and_choices" {
+        test "a required flag that is missing names its on name" {
+            shown := runs.of<required_switch>("");
+            expect(shown.code).should_be(2);
+            expect_true(shown.has("Error: Missing option '--on'."));
+        }
+        test "a required choice that is missing lists the choices" {
+            shown := runs.of<required_choice>("");
+            expect(shown.code).should_be(2);
+            expect_true(shown.has("Error: Missing option '--foo'. Choose from:\n\tfoo,\n\tbar"));
+        }
+        test "choices in any case give the choice as it is written; exact choices refuse other cases" {
+            rows := new list<row>();
+            rows.add(new row("--foo apple", "Apple"));
+            rows.add(new row("--foo oRANGe", "Orange"));
+            rows.add(new row("--foo Apple", "Apple"));
+            failed := new failures();
+            foreach(r in rows) {
+                fruit_any_case.seen = "";
+                shown := runs.of<fruit_any_case>(r.args);
+                failed.code(r.args, shown.code, 0);
+                failed.same(r.args, fruit_any_case.seen, r.expected);
+                exact := runs.of<fruit_exact>(r.args);
+                failed.code("exact " + r.args, exact.code, r.args == "--foo Apple" ? 0 : 2);
+            }
+            failed.none();
+        }
+        test "an enum option shows its names in the help and in the error, and its default by name" {
+            help := runs.of<enum_choice>("--help");
+            expect_true(help.has("-g [md5|sha1|sha256]"));
+            expect_true(help.has("[default: sha1]"));
+            wrong := runs.of<enum_choice>("-g random");
+            expect(wrong.code).should_be(2);
+            expect_true(wrong.has("\n\nError: Invalid value for '-g': 'random' is not one of 'md5', 'sha1', 'sha256'.\n"));
+        }
+    }
+
+    tests "help" {
+        test "the paragraphs of an option's help are kept" {
+            shown := runs.of<paragraphs>("--help", 80);
+            expect(shown.code).should_be(0);
+            i := io_strings.repeat(" ", 21);
+            expect_true(shown.has("  -C, --config PATH  Configuration file to use.\n"
+                + i + "\n"
+                + i + "If not given, the environment variable CONFIG_FILE is\n"
+                + i + "consulted and used if set. If neither are given, a default\n"
+                + i + "configuration file is loaded."));
+        }
+        test "a flag with an off name shows the name that is on as its default; a single flag shows true or nothing" {
+            rows := new list<row>();
+            failed := new failures();
+            failed.contains("off", runs.of<cache_off>("--help").text, "--cache / --no-cache  Enable/Disable the cache.  [default: no-cache]");
+            failed.contains("on", runs.of<cache_on>("--help").text, "[default: cache]");
+            failed.contains("single on", runs.of<single_flag_on>("--help").text, "--cache  Enable the cache.  [default: true]");
+            failed.lacks("single off", runs.of<single_flag_off>("--help").text, "[default: ");
+            failed.none();
+        }
+        test "an empty text default shows as two quotes, an empty list shows nothing, a number its value" {
+            shown := runs.of<empty_default>("--help");
+            expect_true(shown.has("--limit TEXT    [default: \"\"]"));
+            expect_true(shown.has("-a TEXT         values\n"));
+            expect_true(shown.has("--port INTEGER  [default: 8080]"));
+        }
+        test "the default of a repeated option is its values, comma separated" {
+            shown := runs.of<multiple_default>("--help");
+            expect(shown.code).should_be(0);
+            expect_true(shown.has("--arg1 TEXT     [default: foo, bar]"));
+            expect_true(shown.has("--arg2 INTEGER\n"));
+        }
+        test "the off letter of a flag: -W switches off, -w switches on" {
+            rows := new list<row>();
+            rows.add(new row("--warnings", "True"));
+            rows.add(new row("--no-warnings", "False"));
+            rows.add(new row("-W", "False"));
+            failed := new failures();
+            foreach(r in rows) {
+                warnings_w.seen = "";
+                runs.of<warnings_w>(r.args);
+                failed.same(r.args, warnings_w.seen, r.expected);
+            }
+            warnings_w_on.seen = "";
+            runs.of<warnings_w_on>("-w");
+            failed.same("-w", warnings_w_on.seen, "True");
+            failed.none();
+        }
+    }
+}

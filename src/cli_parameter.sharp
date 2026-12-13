@@ -1,0 +1,398 @@
+mod cli;
+
+import ( std.io, std.reflect )
+
+/**
+ * One option, flag, counter or argument of a command: what an annotated field of the command's
+ * class becomes (click's Option and Argument). It knows its names on the command line, what kind of
+ * value it takes - from the field's type - and how to write a value into the field.
+ *
+ *     @option("port", "p", "The port")  port : _int64 = 8080;       // --port INTEGER, -p
+ *     @flag("verbose", "v")             verbose : bool = false;      // -v, --verbose
+ *     @count("verbose", "v")            verbosity : _int64 = 0;      // -vvv gives 3
+ *     @argument("folder")               folder : string = ".";      // FOLDER
+ *
+ * The value's type is the field's: a whole number (`_int64` and the other whole kinds), `decimal`,
+ * `bool`, `string`, a `file` (std.io; the path is not checked), an enum (its names are the choices),
+ * or a `list<...>` of one of those for an option that may be repeated or an argument that takes
+ * several values. A text that does not fit is refused with click's words ("'x' is not a valid
+ * integer.").
+ */
+class parameter {
+    static const OPTION : _int64 = 1;
+    static const FLAG : _int64 = 2;
+    static const COUNT : _int64 = 3;
+    static const ARGUMENT : _int64 = 4;
+    /** the --help option the command adds itself */
+    static const HELP : _int64 = 5;
+    /** the --version option of the program */
+    static const VERSION : _int64 = 6;
+
+    static const TEXT : _int64 = 1;
+    static const INTEGER : _int64 = 2;
+    static const FLOAT : _int64 = 3;
+    static const BOOLEAN : _int64 = 4;
+    static const FILE : _int64 = 5;
+
+    /** OPTION, FLAG, COUNT, ARGUMENT, HELP or VERSION */
+    kind : _int64;
+    /** the field's name: what the value is stored as */
+    name : string;
+    /** the field, for reading the default and writing the value; null for HELP and VERSION */
+    field : field_info?;
+    /** the names on the command line with their prefix: "--port", "-p" (for an argument: its one name) */
+    opts : list<string> = new list<string>();
+    /** the names that switch a flag off: "--no-color" */
+    secondary_opts : list<string> = new list<string>();
+    help : string = "";
+    required : bool = false;
+    /** how many values one occurrence takes: 1, a count, or -1 for all that are left (arguments only) */
+    nargs : _int64 = 1;
+    /** the field is a list: every occurrence is kept */
+    multiple : bool = false;
+    /** the environment variable that stands in when the option is not given; "" for none */
+    envvar : string = "";
+    is_hidden : bool = false;
+    show_default : bool = false;
+    /** the placeholder written in the help instead of the type's; "" for the type's */
+    metavar : string = "";
+    /** TEXT, INTEGER, FLOAT, BOOLEAN or FILE: what one value is */
+    value_type : _int64 = 1;
+    /** the texts a value may be; null when any text goes */
+    choices : list<string>? = null;
+    case_sensitive : bool = true;
+    /** the enum the field holds (its names are the choices), or null */
+    enum_class : class_info? = null;
+    has_range : bool = false;
+    range_low : decimal = 0;
+    range_high : decimal = 0;
+    /** the range has a lower bound only (@at_least) */
+    open_high : bool = false;
+    /** the field's value before parsing, as text, for "[default: ...]"; "" when there is nothing to show */
+    default_text : string = "";
+    /** the field's value before parsing, for a flag: on or off */
+    default_on : bool = false;
+
+    parameter(kind: _int64, name: string, field: field_info?) {
+        self->kind = kind;
+        self->name = name;
+        self->field = field;
+    }
+
+    /** a flag or a counter: it takes no value */
+    def is_flag() : bool {
+        return kind == FLAG || kind == COUNT || kind == HELP || kind == VERSION;
+    }
+
+    /** a flag with a true/false value (not a counter) */
+    def is_bool_flag() : bool {
+        return kind == FLAG || kind == HELP || kind == VERSION;
+    }
+
+    def is_argument() : bool {
+        return kind == ARGUMENT;
+    }
+
+    /** "option" or "argument", for messages */
+    def kind_name() : string {
+        if(kind == ARGUMENT) { return "argument"; }
+        return "option";
+    }
+
+    /** the name the help and the errors use: the one with the longest prefix ("--port" over "-p") */
+    def spec() : string {
+        if(opts.size() == 0) { return name; }
+        best := opts.at(0);
+        foreach(one in opts) {
+            if(option_names.prefix_of(one).size() > option_names.prefix_of(best).size()) { best = one; }
+        }
+        return best;
+    }
+
+    /** the texts a value may be: the choices, or the enum's names */
+    def choice_texts() : list<string> {
+        found := new list<string>();
+        if(choices != null) {
+            found.add_all(choices!!);
+        } else if(enum_class != null) {
+            foreach(value in enum_class!!.values()) { found.add(value.name); }
+        }
+        return found;
+    }
+
+    def has_choices() : bool {
+        return choices != null || enum_class != null;
+    }
+
+    // ------------------------------------------------------------------ the help
+
+    /** the placeholder for one value: TEXT, INTEGER, FLOAT, BOOLEAN, FILENAME, or the choices */
+    def make_metavar() : string {
+        if(metavar != "") { return metavar; }
+        var : string = type_metavar();
+        if(kind == ARGUMENT) {
+            if(has_choices()) {
+                joined := io_strings.join(choice_texts(), "|");
+                if(required) { var = "{" + joined + "}"; } else { var = "[" + joined + "]"; }
+            } else {
+                var = io_strings.to_upper(io_strings.replace_char(name, '-', '_'));
+                if(!required) { var = "[" + var + "]"; }
+            }
+            if(nargs != 1) { var = var + "..."; }
+            return var;
+        }
+        if(has_choices()) { var = "[" + io_strings.join(choice_texts(), "|") + "]"; }
+        if(nargs != 1) { var = var + "..."; }
+        return var;
+    }
+
+    private def type_metavar() : string {
+        if(value_type == INTEGER) { return "INTEGER"; }
+        if(value_type == FLOAT) { return "FLOAT"; }
+        if(value_type == BOOLEAN) { return "BOOLEAN"; }
+        if(value_type == FILE) { return "FILENAME"; }
+        return "TEXT";
+    }
+
+    /** the left column of the help: "-p, --port INTEGER", "--color / --no-color", "FOLDER" */
+    def help_spec() : string {
+        if(kind == ARGUMENT) { return make_metavar(); }
+        parts := new list<string>();
+        parts.add(written_opts(opts));
+        if(secondary_opts.size() > 0) { parts.add(written_opts(secondary_opts)); }
+        return io_strings.join(parts, any_slash() ? "; " : " / ");
+    }
+
+    private def any_slash() : bool {
+        foreach(one in opts) { if(option_names.prefix_of(one) == "/") { return true; } }
+        foreach(one in secondary_opts) { if(option_names.prefix_of(one) == "/") { return true; } }
+        return false;
+    }
+
+    private def written_opts(names: list<string>) : string {
+        // the short names first: sorted by the length of the prefix, as click joins them
+        sorted := new list<string>();
+        sorted.add_all(names);
+        sorted.sort({ a: string, b: string -> (decimal) return option_names.prefix_of(a).size() - option_names.prefix_of(b).size(); });
+        text := io_strings.join(sorted, ", ");
+        if(!is_flag()) { text = text + " " + make_metavar(); }
+        return text;
+    }
+
+    /** the row of the options or arguments table; null for a hidden option */
+    def help_record(defaults_shown: bool) : help_row? {
+        if(is_hidden) { return null; }
+        if(kind == ARGUMENT) { return new help_row(make_metavar(), help); }
+        text := help;
+        extras := new list<string>();
+        if(show_default || defaults_shown) {
+            shown := default_shown();
+            if(shown != "") { extras.add("default: " + shown); }
+        }
+        if(has_range && !(kind == COUNT && range_low == 0 && open_high)) {
+            extras.add(range_description());
+        }
+        if(required) { extras.add("required"); }
+        if(extras.size() > 0) {
+            joined := "[" + io_strings.join(extras, "; ") + "]";
+            text = text.size() > 0 ? text + "  " + joined : joined;
+        }
+        return new help_row(help_spec(), text);
+    }
+
+    /** what "[default: ...]" shows: a flag with two names shows the name that is on, a single flag that is off shows nothing */
+    private def default_shown() : string {
+        if(kind == FLAG) {
+            if(secondary_opts.size() > 0) {
+                return option_names.name_of(default_on ? opts.at(0) : secondary_opts.at(0));
+            }
+            return default_on ? "true" : "";
+        }
+        if(kind == COUNT) { return ""; }
+        return default_text;
+    }
+
+    /** "0<=x<=3" or "x>=1" (click's _describe_range) */
+    def range_description() : string {
+        if(!has_range) { return ""; }
+        if(open_high) { return "x>=" + io_strings.number_to_string(range_low); }
+        return io_strings.number_to_string(range_low) + "<=x<=" + io_strings.number_to_string(range_high);
+    }
+
+    /** the names in quotes, for an error, the short ones first: "'-p' / '--port'"; an argument: "'FOLDER'" */
+    def error_hint() : string {
+        if(kind == ARGUMENT) { return "'" + make_metavar() + "'"; }
+        sorted := new list<string>();
+        sorted.add_all(opts);
+        sorted.sort({ a: string, b: string -> (decimal) return option_names.prefix_of(a).size() - option_names.prefix_of(b).size(); });
+        quoted := new list<string>();
+        foreach(one in sorted) { quoted.add("'" + one + "'"); }
+        if(quoted.size() == 0) { quoted.add("'" + spec() + "'"); }
+        return io_strings.join(quoted, " / ");
+    }
+
+    // ------------------------------------------------------------------ values
+
+    /**
+     * Write the values of `tokens` into the field of `target`: one text for a plain field, all
+     * of them for a list. Throws bad_parameter (without a hint) for a text that does not fit.
+     */
+    def assign(target: object, tokens: list<string>) {
+        if(kind == COUNT) {
+            count : decimal = tokens.size();
+            check_range(count);
+            field!!.write(target, count);
+            return;
+        }
+        if(multiple) {
+            if(nargs > 1 && tokens.size() % nargs != 0) {
+                given : _int64 = tokens.size();
+                throw new bad_parameter("Takes " + nargs + " values but " + given + (given == 1 ? " was" : " were") + " given.");
+            }
+            write_list(target, tokens);
+            return;
+        }
+        if(tokens.size() == 0) { return; }
+        write_one(target, tokens.at(tokens.size() - 1));
+    }
+
+    private def write_one(target: object, text: string) {
+        if(value_type == INTEGER) { field!!.write(target, to_integer(text)); return; }
+        if(value_type == FLOAT) { field!!.write(target, to_float(text)); return; }
+        if(value_type == BOOLEAN) { field!!.write(target, to_boolean(text) ? 1 : 0); return; }
+        if(value_type == FILE) { field!!.write(target, new file(text)); return; }
+        chosen := to_choice(text);
+        if(enum_class != null) {
+            field!!.write(target, enum_class!!.value(chosen)!!.value);
+            return;
+        }
+        field!!.write(target, chosen);
+    }
+
+    private def write_list(target: object, tokens: list<string>) {
+        if(value_type == INTEGER) {
+            made := new list<_int64>();
+            foreach(text in tokens) { made.add(to_integer(text)); }
+            field!!.write(target, made);
+        } else if(value_type == FLOAT) {
+            made := new list<decimal>();
+            foreach(text in tokens) { made.add(to_float(text)); }
+            field!!.write(target, made);
+        } else if(value_type == BOOLEAN) {
+            made := new list<bool>();
+            foreach(text in tokens) { made.add(to_boolean(text)); }
+            field!!.write(target, made);
+        } else if(value_type == FILE) {
+            made := new list<file>();
+            foreach(text in tokens) { made.add(new file(text)); }
+            field!!.write(target, made);
+        } else {
+            made := new list<string>();
+            foreach(text in tokens) { made.add(to_choice(text)); }
+            field!!.write(target, made);
+        }
+    }
+
+    /** the text as a whole number: an optional sign and digits, blanks around it allowed */
+    def to_integer(text: string) : decimal {
+        trimmed := io_strings.trim(text);
+        if(!io_strings.is_int(trimmed)) { throw new bad_parameter("'" + text + "' is not a valid integer."); }
+        value : decimal = io_strings.parse_int(trimmed);
+        check_range(value);
+        return value;
+    }
+
+    /** the text as a number with a fraction */
+    def to_float(text: string) : decimal {
+        trimmed := io_strings.trim(text);
+        if(!io_strings.is_number(trimmed)) { throw new bad_parameter("'" + text + "' is not a valid float."); }
+        value : decimal = io_strings.parse_number(trimmed);
+        check_range(value);
+        return value;
+    }
+
+    /** the text as true or false: 1/0, true/false, t/f, yes/no, y/n, on/off in any case; "" is false */
+    def to_boolean(text: string) : bool {
+        said := option_names.boolean_of(text);
+        if(said < 0) {
+            throw new bad_parameter("'" + text + "' is not a valid boolean. Recognized values: " + option_names.boolean_words());
+        }
+        return said == 1;
+    }
+
+    /** the text as one of the choices (the choice as it is written, when the match ignores the case); the text itself without choices */
+    def to_choice(text: string) : string {
+        if(!has_choices()) { return text; }
+        all := choice_texts();
+        foreach(one in all) {
+            if(one == text) { return one; }
+        }
+        if(!case_sensitive) {
+            foreach(one in all) {
+                if(io_strings.equals_ignore_case(one, text)) { return one; }
+            }
+        }
+        quoted := new list<string>();
+        foreach(one in all) { quoted.add("'" + one + "'"); }
+        if(all.size() == 1) {
+            throw new bad_parameter("'" + text + "' is not " + quoted.at(0) + ".");
+        }
+        throw new bad_parameter("'" + text + "' is not one of " + io_strings.join(quoted, ", ") + ".");
+    }
+
+    private def check_range(value: decimal) {
+        if(!has_range) { return; }
+        if(value < range_low || (!open_high && value > range_high)) {
+            throw new bad_parameter(io_strings.number_to_string(value) + " is not in the range " + range_description() + ".");
+        }
+    }
+
+    /** "Choose from:\n\tfoo,\n\tbar" for a missing choice; "" otherwise */
+    def missing_extra() : string {
+        if(!has_choices()) { return ""; }
+        return "Choose from:\n\t" + io_strings.join(choice_texts(), ",\n\t");
+    }
+}
+
+/** small helpers on the names of options: their prefix, the name behind it, and click's spellings of true and false */
+class option_names {
+    /** "--" of "--port", "-" of "-p", "/" of "/debug"; "" when the name starts with a letter or digit */
+    static def prefix_of(opt: string) : string {
+        if(opt.size() == 0) { return ""; }
+        first : _int64 = opt.data!![0];
+        if(character.is_letter(first) || character.is_digit(first) || first == '_') { return ""; }
+        if(opt.size() > 1 && opt.data!![1] == first) { return io_strings.slice(opt, 0, 2); }
+        return io_strings.slice(opt, 0, 1);
+    }
+
+    /** "port" of "--port" */
+    static def name_of(opt: string) : string {
+        return io_strings.slice_from(opt, prefix_of(opt).size());
+    }
+
+    /** `name` as an option: "port" becomes "--port", one letter ("v") "-v", a name that has its prefix already ("++foo", "/debug") stays */
+    static def long_option(name: string) : string {
+        if(prefix_of(name) != "") { return name; }
+        if(name.size() == 1) { return "-" + name; }
+        return "--" + name;
+    }
+
+    /** `name` as a short option: "p" becomes "-p"; "/?" stays */
+    static def short_option(name: string) : string {
+        if(prefix_of(name) != "") { return name; }
+        return "-" + name;
+    }
+
+    /** 1 for a word that means true, 0 for false, -1 for anything else */
+    static def boolean_of(text: string) : _int64 {
+        word := io_strings.to_lower(io_strings.trim(text));
+        if(word == "1" || word == "true" || word == "t" || word == "yes" || word == "y" || word == "on") { return 1; }
+        if(word == "0" || word == "false" || word == "f" || word == "no" || word == "n" || word == "off" || word == "") { return 0; }
+        return 0 - 1;
+    }
+
+    /** the recognized words, sorted, as click lists them (the empty word first) */
+    static def boolean_words() : string {
+        return ", 0, 1, f, false, n, no, off, on, t, true, y, yes";
+    }
+}

@@ -1,0 +1,326 @@
+mod cli_tests_formatting;
+
+import ( std.testing, std.io, cli, cli_tests )
+
+/**
+ * click's tests/test_formatting.py as named rows: the whole help page at a given width with
+ * paragraphs and blocks that are not re-wrapped, the usage line wrapped under long command names,
+ * the lines of a usage error with and without the help hint, the hint when a sub command shadows a
+ * help name, defaults shown for every option, and the help_formatter and text_wrap on their own.
+ */
+
+@command("cli", "First paragraph.\n\n"
+    + "This is a very long second\nparagraph and not correctly\nwrapped but it will be rewrapped.\n\n"
+    + "\b\nThis is\na paragraph\nwithout rewrapping.\n\n"
+    + "\b\n1\n 2\n  3\n\n"
+    + "And this is a paragraph\nthat will be rewrapped again.")
+class paragraphs_command {
+    def run() { }
+}
+
+@command("cli", "Top level command")
+class top_level {
+}
+
+@command("a-very-long", "Second level")
+class a_very_long {
+}
+
+@command("a-very-very-very-long", "Second level")
+class a_very_very_very_long {
+}
+
+@command("command", "A command.")
+class six_arguments {
+    @argument("first") first : string = "";
+    @argument("second") second : string = "";
+    @argument("third") third : string = "";
+    @argument("fourth") fourth : string = "";
+    @argument("fifth") fifth : string = "";
+    @argument("sixth") sixth : string = "";
+    def run() { }
+}
+
+@command("cli", "Top level command\n\n        ")
+class trailing_blank_lines {
+    def run() { }
+}
+
+@command("cmd")
+class needs_arg {
+    @argument("arg") arg : string = "";
+    def run() { }
+}
+
+@command("cmd")
+class needs_metavar {
+    @argument("arg") @metavar("metavar") arg : string = "";
+    def run() { }
+}
+
+@command("cmd")
+class needs_int_metavar {
+    @argument("arg") @metavar("metavar") arg : _int64 = 0;
+    def run() { }
+}
+
+@command("cli")
+class hint_root {
+}
+
+@command("foo")
+class hint_plain {
+    @argument("required_arg") required_arg : string = "";
+    def run() { }
+}
+
+@command("foo")
+class hint_host {
+    @argument("required_arg") required_arg : string = "";
+    @option("host", "h") host : string = "";
+    def run() { }
+}
+
+@command("foo")
+class hint_help_file {
+    @argument("required_arg") required_arg : string = "";
+    @option("help") help_file : string = "";
+    def run() { }
+}
+
+@command("foo")
+class hint_both {
+    @argument("required_arg") required_arg : string = "";
+    @option("host", "h") host : string = "";
+    @option("help") help_file : string = "";
+    def run() { }
+}
+
+@command("cli")
+class out_file {
+    @option("f", "", "Output file name") @metavar("TEXT") in_file : string = "out.txt";
+    def run() { }
+}
+
+@command("cli", "First paragraph.\n\n"
+    + "This is a very long second\nparagraph and not correctly\nwrapped but it will be rewrapped.\n\f\n\n"
+    + ":param click.core.Context ctx: Click context.")
+class truncated_help {
+    def run() { }
+}
+
+@command("cli", "\n\f\n\nThis text should be truncated.")
+class truncated_to_nothing {
+    def run() { }
+}
+
+/** the lines of the usage error for `cmd` given no arguments, with the help names of `p` */
+def error_lines(p: cli_program) : string {
+    return joined(runs.program(p, "").lines());
+}
+
+tests "cli.formatting" {
+    tests "pages" {
+        test "the whole page at width 60: paragraphs re-wrapped, blocks after a backspace kept as they are" {
+            shown := runs.of<paragraphs_command>("--help", 60);
+            expect(shown.code).should_be(0);
+            lines := new list<string>();
+            lines.add("Usage: cli [OPTIONS]");
+            lines.add("");
+            lines.add("  First paragraph.");
+            lines.add("");
+            lines.add("  This is a very long second paragraph and not correctly");
+            lines.add("  wrapped but it will be rewrapped.");
+            lines.add("");
+            lines.add("  This is");
+            lines.add("  a paragraph");
+            lines.add("  without rewrapping.");
+            lines.add("");
+            lines.add("  1");
+            lines.add("   2");
+            lines.add("    3");
+            lines.add("");
+            lines.add("  And this is a paragraph that will be rewrapped again.");
+            lines.add("");
+            lines.add("Options:");
+            lines.add("  --help  Show this message and exit.");
+            expect(joined(shown.lines())).should_be(joined(lines));
+        }
+        test "a long usage line wraps its arguments under the first one" {
+            p := cli.program<top_level>().name("cli").width(54);
+            p.command<a_very_long>() { it.command<six_arguments>(); };
+            shown := runs.program(p, "a-very-long command --help");
+            expect(shown.code).should_be(0);
+            expect(joined(shown.lines())).should_be("Usage: cli a-very-long command [OPTIONS] FIRST SECOND\n"
+                + "                               THIRD FOURTH FIFTH\n"
+                + "                               SIXTH\n"
+                + "\n"
+                + "  A command.\n"
+                + "\n"
+                + "Options:\n"
+                + "  --help  Show this message and exit.");
+        }
+        test "a command name too long for the arguments beside it puts them on the next lines" {
+            p := cli.program<top_level>().name("cli").width(54);
+            p.command<a_very_very_very_long>() { it.command<six_arguments>(); };
+            shown := runs.program(p, "a-very-very-very-long command --help");
+            expect(shown.code).should_be(0);
+            expect(joined(shown.lines())).should_be("Usage: cli a-very-very-very-long command \n"
+                + "           [OPTIONS] FIRST SECOND THIRD FOURTH FIFTH\n"
+                + "           SIXTH\n"
+                + "\n"
+                + "  A command.\n"
+                + "\n"
+                + "Options:\n"
+                + "  --help  Show this message and exit.");
+        }
+        test "blank lines at the end of the help text are kept, as click keeps a Python docstring's" {
+            shown := runs.of<trailing_blank_lines>("--help");
+            expect(joined(shown.lines())).should_be("Usage: cli [OPTIONS]\n\n  Top level command\n\n\n\nOptions:\n  --help  Show this message and exit.");
+        }
+        test "the help text ends at a form feed; a text of nothing but one is no text" {
+            shown := runs.of<truncated_help>("--help", 60);
+            expect(joined(shown.lines())).should_be("Usage: cli [OPTIONS]\n\n  First paragraph.\n\n"
+                + "  This is a very long second paragraph and not correctly\n  wrapped but it will be rewrapped.\n\n"
+                + "Options:\n  --help  Show this message and exit.");
+            nothing := runs.of<truncated_to_nothing>("--help", 60);
+            expect(joined(nothing.lines())).should_be("Usage: cli [OPTIONS]\n\nOptions:\n  --help  Show this message and exit.");
+        }
+        test "defaults shown for every option" {
+            shown := runs.program(cli.program<out_file>().defaults_shown(), "--help");
+            expect(joined(shown.lines())).should_be("Usage: cli [OPTIONS]\n\nOptions:\n  -f TEXT  Output file name  [default: out.txt]\n  --help   Show this message and exit.");
+        }
+    }
+
+    tests "usage_errors" {
+        test "the lines of a usage error: the usage, the hint, an empty line, the error" {
+            rows := new list<row>();
+            rows.add(new row("plain", "Usage: cmd [OPTIONS] ARG\nTry 'cmd --help' for help.\n\nError: Missing argument 'ARG'."));
+            rows.add(new row("metavar", "Usage: cmd [OPTIONS] metavar\nTry 'cmd --help' for help.\n\nError: Missing argument 'metavar'."));
+            rows.add(new row("no help", "Usage: cmd [OPTIONS] ARG\n\nError: Missing argument 'ARG'."));
+            rows.add(new row("custom help", "Usage: cmd [OPTIONS] ARG\nTry 'cmd --man' for help.\n\nError: Missing argument 'ARG'."));
+            failed := new failures();
+            failed.same("plain", error_lines(cli.program<needs_arg>()), rows.at(0).expected);
+            failed.same("metavar", error_lines(cli.program<needs_metavar>()), rows.at(1).expected);
+            failed.same("no help", error_lines(cli.program<needs_arg>().help_option("")), rows.at(2).expected);
+            failed.same("custom help", error_lines(cli.program<needs_arg>().help_option("--man")), rows.at(3).expected);
+            bad := runs.of<needs_int_metavar>("3.14");
+            failed.same("bad value", joined(bad.lines()), "Usage: cmd [OPTIONS] metavar\nTry 'cmd --help' for help.\n\nError: Invalid value for 'metavar': '3.14' is not a valid integer.");
+            failed.none();
+        }
+        test "the hint names a help option the sub command does not shadow, the longest one; none when both are taken" {
+            failed := new failures();
+            plain := cli.program<hint_root>().name("cli").help_option("-h", "--help");
+            plain.command<hint_plain>();
+            failed.contains("not shadowed", runs.program(plain, "foo").text, "Try 'cli foo --help' for help.");
+            host := cli.program<hint_root>().name("cli").help_option("-h", "--help");
+            host.command<hint_host>();
+            failed.contains("-h shadowed", runs.program(host, "foo").text, "Try 'cli foo --help' for help.");
+            help_file := cli.program<hint_root>().name("cli").help_option("-h", "--help");
+            help_file.command<hint_help_file>();
+            failed.contains("--help shadowed", runs.program(help_file, "foo").text, "Try 'cli foo -h' for help.");
+            both := cli.program<hint_root>().name("cli").help_option("-h", "--help");
+            both.command<hint_both>();
+            shown := runs.program(both, "foo");
+            failed.lacks("both shadowed", shown.text, "Try ");
+            failed.contains("both shadowed", shown.text, "Usage: cli foo [OPTIONS] REQUIRED_ARG\n\nError: Missing argument 'REQUIRED_ARG'.");
+            failed.none();
+        }
+    }
+
+    tests "formatter" {
+        test "write_text wraps at the width, the indentation counted" {
+            f := new help_formatter("  Lorem ipsum dolor sit amet,".size());
+            f.current_indent = 2;
+            f.write_text("Lorem ipsum dolor sit amet, consectetur adipiscing elit");
+            expect(f.text()).should_be("  Lorem ipsum dolor sit amet,\n  consectetur adipiscing elit\n");
+        }
+        test "wrap breaks between words only: a hyphenated word stays whole, a word wider than the line stands alone" {
+            failed := new failures();
+            failed.same("hyphenated", text_wrap.wrap("Add --avoid-motorways to stay on country roads.", 20, "", ""), "Add\n--avoid-motorways to\nstay on country\nroads.");
+            failed.same("long word", text_wrap.wrap("Visit Llanfairpwllgwyngyll in Wales.", 10, "", ""), "Visit\nLlanfairpwllgwyngyll\nin Wales.");
+            failed.same("under a wide indent", text_wrap.wrap(" rain", 5, "        ", "        "), "        rain");
+            failed.same("empty", text_wrap.wrap("   ", 10, "  ", "  "), "");
+            failed.same("inner blanks kept", text_wrap.wrap("help  [default: x]  and   more", 60, "", ""), "help  [default: x]  and   more");
+            failed.same("blanks dropped at a break", text_wrap.wrap("one two  three", 8, "", ""), "one two\nthree");
+            failed.none();
+        }
+        test "a width below one is refused" {
+            expect_throws<illegal_argument_exception>() { text_wrap.wrap("Rain in Paris.", 0, "", ""); };
+        }
+        test "write_usage: with and without arguments, another prefix, a long program name" {
+            failed := new failures();
+            f := new help_formatter();
+            f.write_usage("Program", "");
+            failed.same("empty args", f.text(), "Usage: Program\n");
+            f = new help_formatter();
+            f.write_usage("Program", "", "Run: ");
+            failed.same("custom prefix", f.text(), "Run: Program\n");
+            f = new help_formatter();
+            f.current_indent = 4;
+            f.write_usage("Program", "");
+            failed.same("indented", f.text(), "Usage: Program\n");
+            f = new help_formatter(20);
+            f.write_usage("VeryLongProgramName", "");
+            failed.same("long prog", f.text(), "Usage: VeryLongProgramName\n");
+            f = new help_formatter();
+            f.write_usage("Program", "[OPTIONS]");
+            failed.same("with args", f.text(), "Usage: Program [OPTIONS]\n");
+            failed.none();
+        }
+        test "write_usage keeps every argument whole" {
+            failed := new failures();
+            f := new help_formatter(65);
+            f.write_usage("forecast", "--max-daily-temperature --min-nightly-temperature --wind-speed-unit"
+                + " --rain-gauge-location --cloud-cover-percentage --sea-level-pressure --snow-depth-threshold --dew-point-offset");
+            failed.same("hyphenated options", rstripped(f.text()), "Usage: forecast --max-daily-temperature --min-nightly-temperature\n"
+                + "                --wind-speed-unit --rain-gauge-location\n"
+                + "                --cloud-cover-percentage --sea-level-pressure\n"
+                + "                --snow-depth-threshold --dew-point-offset");
+            f = new help_formatter(40);
+            f.write_usage("forecast", "[OPTIONS] --minimum-nightly-temperature CITY");
+            failed.same("wider than the line", rstripped(f.text()), "Usage: forecast [OPTIONS]\n"
+                + "                --minimum-nightly-temperature\n"
+                + "                CITY");
+            f = new help_formatter(16);
+            f.write_usage("forecast", "[OPTIONS] --minimum-nightly-temperature CITY");
+            failed.same("below the program name", rstripped(f.text()), "Usage: forecast\n"
+                + "           [OPTIONS]\n"
+                + "           --minimum-nightly-temperature\n"
+                + "           CITY");
+            failed.none();
+        }
+        test "the short help of a command: the first sentence, cut with ... to the limit" {
+            failed := new failures();
+            failed.same("short", text_wrap.short_help("This is a short text.", 45), "This is a short text.");
+            failed.same("two sentences", text_wrap.short_help("Summary line without period\n\nHere is a sentence. And here too.", 45), "Summary line without period");
+            failed.same("abbreviation", text_wrap.short_help("Compare a vs. b in detail. Then more.", 45), "Compare a vs. b in detail.");
+            failed.same("cut", text_wrap.short_help("This is a long text that is too long to show as short help and will be truncated instead.", 61), "This is a long text that is too long to show as short help...");
+            failed.same("cut shorter", text_wrap.short_help("This is a long text that is too long to show as short help and will be truncated instead.", 59), "This is a long text that is too long to show as short...");
+            failed.same("marker", text_wrap.short_help("\b\nThis is command with a multiline help text\nwhich should not be rewrapped.", 45), "This is command with a multiline help text...");
+            failed.same("tiny", text_wrap.short_help("Some words here.", 2), "...");
+            failed.none();
+        }
+        test "close matches: the ratio of Ratcliff and Obershelp, 0.6 or more, the three best" {
+            candidates := runs.split("--bound --count");
+            failed := new failures();
+            failed.same("--cat", io_strings.join(close_matches.of("--cat", candidates), ","), "--count");
+            failed.same("--bounds", io_strings.join(close_matches.of("--bounds", candidates), ","), "--bound,--count");
+            failed.same("--xyz", io_strings.join(close_matches.of("--xyz", candidates), ","), "");
+            failed.same("ratio", io_strings.number_to_string(close_matches.ratio("abcd", "bcde")), "0.75");
+            failed.none();
+        }
+    }
+}
+
+/** the lines of `text` without blanks at their ends, joined with "\n" */
+def rstripped(text: string) : string {
+    lines := io_strings.split_lines(text);
+    made := new list<string>();
+    foreach(line in lines) {
+        end : _int64 = line.size();
+        while(end > 0 && line.data!![end - 1] == ' ') { end--; }
+        made.add(io_strings.slice(line, 0, end));
+    }
+    return io_strings.join(made, "\n");
+}

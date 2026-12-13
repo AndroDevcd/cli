@@ -1,0 +1,287 @@
+mod cli;
+
+import ( std.io )
+
+/**
+ * The parser of a command line: click's rules (core.py, _scan_tokens and _assign_args), one to one.
+ *
+ *     --name value   --name=value   -n value   -nvalue   -abc (three short flags)   -abovalue
+ *     --no-flag (the off name of a flag)   --   (everything after it is an argument)
+ *     a repeated option collects every occurrence; a counting flag counts them (-vvv)
+ *
+ * What it gives (parse_result): for every parameter that was seen, the texts it was given, in
+ * order; the parameters in the order they were seen; and the texts that were not options and not
+ * taken by an argument. It does not convert anything - the command does that with the field's type.
+ *
+ * What it refuses, as usage_error with click's words: an unknown option ("No such option '--prot'."
+ * with "Did you mean '--port'?"), a flag given a value ("Option '--verbose' does not take a
+ * value."), an option without its value ("Option '--port' requires a value."), too few values for an
+ * option of several ("Option '--point' requires 2 values but 1 was given.").
+ */
+class option_parser {
+    private short_opts : dictionary<string, parameter> = new dictionary<string, parameter>();
+    private long_opts : dictionary<string, parameter> = new dictionary<string, parameter>();
+    private secondary_opts : dictionary<string, parameter> = new dictionary<string, parameter>();
+    /** the first characters of the prefixes in use: "-", "+", "/" */
+    private prefix_chars : list<string> = new list<string>();
+    /** the one- and two-character prefixes in use: "-", "--", "++" */
+    private prefixes : list<string> = new list<string>();
+    private arguments : list<parameter> = new list<parameter>();
+
+    /** false: the first text that is not an option ends the options - what a command with sub commands needs */
+    allow_interspersed : bool = true;
+    /** true: an option nobody declared is kept as an argument instead of refused */
+    ignore_unknown : bool = false;
+
+    /**
+     * A parser for these parameters. Throws illegal_state_exception for a programming error: a name
+     * declared twice, an optional argument before an argument that takes the rest and is required.
+     */
+    option_parser(params: list<parameter>) {
+        prefix_chars.add("-");
+        prefixes.add("-");
+        prefixes.add("--");
+        claimed := new dictionary<string, parameter>();
+        foreach(param in params) {
+            if(param.is_argument()) {
+                if(param.nargs == 0 - 1 && param.required) {
+                    foreach(other in arguments) {
+                        if(!other.required) {
+                            throw new illegal_state_exception("Parsing optional argument '" + other.name + "' before required variadic argument '"
+                                + param.name + "' is ambiguous. Use an option instead.");
+                        }
+                    }
+                }
+                arguments.add(param);
+                continue;
+            }
+            names := new list<string>();
+            names.add_all(param.opts);
+            if(param.is_bool_flag()) {
+                foreach(name in param.secondary_opts) {
+                    names.add(name);
+                    secondary_opts.put(name, param);
+                }
+            }
+            foreach(name in names) {
+                other := claimed.at(name);
+                if(other != null && !(other!! == param)) {
+                    throw new illegal_state_exception("The option name '" + name + "' is used more than once, which makes all but one of them unreachable. Give each option a unique name.");
+                }
+                claimed.put(name, param);
+                prefix := option_names.prefix_of(name);
+                if(prefix == "") {
+                    throw new illegal_state_exception("Invalid start character for option (" + name + ")");
+                }
+                first := io_strings.slice(prefix, 0, 1);
+                if(!prefix_chars.contains(first)) { prefix_chars.add(first); }
+                if(!prefixes.contains(first)) { prefixes.add(first); }
+                if(prefix.size() == 1 && name.size() == 2) {
+                    short_opts.put(name, param);
+                } else {
+                    if(!prefixes.contains(prefix)) { prefixes.add(prefix); }
+                    long_opts.put(name, param);
+                }
+            }
+        }
+    }
+
+    /** the long names in use, for "Did you mean" */
+    def long_names() : list<string> {
+        return long_opts.keys();
+    }
+
+    /** does `token` look like an option: more than one character, the first a prefix in use */
+    def looks_like_option(token: string) : bool {
+        return token.size() > 1 && prefix_chars.contains(io_strings.slice(token, 0, 1));
+    }
+
+    /** read `args`: the values of the options and the texts left for the arguments. Throws usage_error. */
+    def parse(args: list<string>) : parse_result {
+        result := new parse_result();
+        scan(args, result);
+        assign_arguments(result);
+        return result;
+    }
+
+    private def scan(args: list<string>, result: parse_result) {
+        // the tokens as a stack: the first token on top
+        stack := new list<string>();
+        for(i : _int64 = args.size() - 1; i >= 0; i--) { stack.add(args.at(i)); }
+        looking : parameter? = null;
+        looking_name : string = "";
+        while(stack.size() > 0) {
+            token := stack.pop_last();
+            if(looking == null) {
+                if(token == "--") {
+                    while(stack.size() > 0) { result.rest.add(stack.pop_last()); }
+                } else if(looks_like_option(token)) {
+                    equals : _int64 = io_strings.index_of(token, '=');
+                    original_name := equals < 0 ? token : io_strings.slice(token, 0, equals);
+                    value := equals < 0 ? "" : io_strings.slice_from(token, equals + 1);
+                    found := long_opts.at(original_name);
+                    if(found != null) {
+                        opt := found!!;
+                        result.order.add(opt);
+                        takes_value : bool = !opt.is_flag();
+                        if(equals >= 0) {
+                            if(!takes_value) {
+                                throw new usage_error("Option '" + original_name + "' does not take a value.");
+                            }
+                            stack.add(value);
+                            looking = opt;
+                            looking_name = original_name;
+                        } else if(!takes_value) {
+                            result.add(opt, flag_value(opt, original_name));
+                        } else {
+                            looking = opt;
+                            looking_name = original_name;
+                        }
+                    } else if(prefixes.contains(io_strings.slice(token, 0, 2))) {
+                        // a long prefix, but no such long option
+                        if(!ignore_unknown) {
+                            throw no_such_option(original_name, long_opts.keys());
+                        }
+                        result.rest.add(token);
+                    } else {
+                        // a short prefix: one or more short options in a row
+                        prefix := io_strings.slice(token, 0, 1);
+                        chars := io_strings.slice_from(token, 1);
+                        unmatched := new string_builder();
+                        for(i : _int64 = 0; i < chars.size(); i++) {
+                            original := prefix + io_strings.slice(chars, i, i + 1);
+                            short := short_opts.at(original);
+                            if(short == null) {
+                                if(!ignore_unknown) {
+                                    throw new usage_error("No such option '" + original + "'.");
+                                }
+                                unmatched.append(io_strings.slice(chars, i, i + 1));
+                                continue;
+                            }
+                            opt := short!!;
+                            result.order.add(opt);
+                            if(opt.is_flag()) {
+                                result.add(opt, flag_value(opt, original));
+                                continue;
+                            }
+                            looking = opt;
+                            looking_name = original;
+                            attached := io_strings.slice_from(chars, i + 1);
+                            if(attached.size() > 0) { stack.add(attached); }
+                            break;
+                        }
+                        if(unmatched.size() > 0) {
+                            result.rest.add(prefix + unmatched.to_string()!!);
+                        }
+                    }
+                } else {
+                    result.rest.add(token);
+                    if(!allow_interspersed) {
+                        while(stack.size() > 0) { result.rest.add(stack.pop_last()); }
+                    }
+                }
+            } else {
+                opt := looking!!;
+                if(opt.nargs == 1) {
+                    result.add(opt, token);
+                } else {
+                    need : _int64 = opt.nargs - 1;
+                    if(stack.size() < need) {
+                        given : _int64 = stack.size() + 1;
+                        throw new usage_error("Option '" + looking_name + "' requires " + opt.nargs + " values but " + given
+                            + (given == 1 ? " was" : " were") + " given.");
+                    }
+                    result.add(opt, token);
+                    for(i : _int64 = 0; i < need; i++) { result.add(opt, stack.pop_last()); }
+                }
+                looking = null;
+            }
+        }
+        if(looking != null) {
+            if(looking!!.nargs == 1) {
+                throw new usage_error("Option '" + looking_name + "' requires a value.");
+            }
+            throw new usage_error("Option '" + looking_name + "' requires " + looking!!.nargs + " values.");
+        }
+    }
+
+    /** what a flag's occurrence records: "false" for an off name, "true" for an on name, "+" for one count */
+    private def flag_value(opt: parameter, name: string) : string {
+        if(opt.kind == parameter.COUNT) { return "+"; }
+        if(opt.is_bool_flag() && opt.secondary_opts.size() > 0) {
+            off := secondary_opts.at(name);
+            if(off != null && off!! == opt) { return "false"; }
+        }
+        return "true";
+    }
+
+    private def assign_arguments(result: parse_result) {
+        // the arguments as a stack: the first on top
+        pending := new list<parameter>();
+        for(i : _int64 = arguments.size() - 1; i >= 0; i--) { pending.add(arguments.at(i)); }
+        rest := result.rest;
+        while(pending.size() > 0) {
+            arg := pending.pop_last();
+            result.order.add(arg);
+            if(arg.nargs == 0 - 1) {
+                need : _int64 = 0;
+                foreach(other in pending) { if(other.nargs > 0) { need += other.nargs; } }
+                take : _int64 = rest.size() - need;
+                if(take < 0) { take = 0; }
+                for(i : _int64 = 0; i < take; i++) { result.add(arg, rest.at(i)); }
+                for(i : _int64 = 0; i < take; i++) { rest.remove_at(0); }
+                // the arguments after the rest are filled from the right: with too few texts the leftmost go missing
+                while(pending.size() > 0 && need > rest.size()) {
+                    skipped := pending.pop_last();
+                    result.order.add(skipped);
+                    need -= skipped.nargs;
+                }
+            } else if(arg.nargs == 1) {
+                if(rest.size() > 0) { result.add(arg, rest.pop_first()); }
+            } else if(rest.size() >= arg.nargs) {
+                for(i : _int64 = 0; i < arg.nargs; i++) { result.add(arg, rest.pop_first()); }
+            } else if(rest.size() > 0) {
+                given : _int64 = rest.size();
+                throw new usage_error("Argument '" + arg.make_metavar() + "' requires " + arg.nargs + " values but " + given
+                    + (given == 1 ? " was" : " were") + " given.");
+            }
+        }
+    }
+
+    /** "No such option '--prot'." with the names that are close */
+    static def no_such_option(name: string, candidates: list<string>) : usage_error {
+        message := "No such option '" + name + "'.";
+        close := close_matches.of(name, candidates);
+        if(close.size() > 0) { message = message + " " + close_matches.worded(close); }
+        return new usage_error(message);
+    }
+}
+
+/** what option_parser.parse gives: the texts of every parameter that was seen, the order, and what is left */
+class parse_result {
+    /** the texts given to each parameter (by its name), in order; a flag records "true" or "false", a counter "+" per occurrence */
+    values : dictionary<string, list<string>> = new dictionary<string, list<string>>();
+    /** the parameters in the order they were met (an option once per occurrence, then the arguments) */
+    order : list<parameter> = new list<parameter>();
+    /** the texts that were not options and were not taken by an argument */
+    rest : list<string> = new list<string>();
+
+    parse_result() { }
+
+    /** record one text for a parameter */
+    def add(param: parameter, text: string) {
+        found := values.at(param.name);
+        if(found == null) {
+            made := new list<string>();
+            made.add(text);
+            values.put(param.name, made);
+        } else {
+            found!!.add(text);
+        }
+    }
+
+    /** the texts a parameter was given, or null when it was not seen */
+    def texts_of(param: parameter) : list<string>? {
+        return values.at(param.name);
+    }
+}
