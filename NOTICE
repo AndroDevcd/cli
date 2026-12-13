@@ -1,0 +1,40 @@
+cli for Sharp
+Copyright 2026 the cli authors (github.com/androdevcd/cli)
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This package is a port of click (https://github.com/pallets/click): the command line parser (core.py, _scan_tokens and
+_assign_args), the help page layout (formatting.py), the error messages (exceptions.py, types.py) and the tests
+(tests/test_basic.py, test_options.py, test_arguments.py, test_commands.py, test_formatting.py). click's notice:
+
+    Copyright 2014 Pallets
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are
+    met:
+
+    1.  Redistributions of source code must retain the above copyright
+        notice, this list of conditions and the following disclaimer.
+
+    2.  Redistributions in binary form must reproduce the above copyright
+        notice, this list of conditions and the following disclaimer in the
+        documentation and/or other materials provided with the distribution.
+
+    3.  Neither the name of the copyright holder nor the names of its
+        contributors may be used to endorse or promote products derived from
+        this software without specific prior written permission.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+    "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+    LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+    PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+    HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+    SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+    TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+    PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+    LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+    NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+    SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+The text wrapping follows Python's textwrap (TextWrapper, shorten) and the suggestions Python's difflib
+(get_close_matches), both re-implemented from their documented behaviour; no code of the Python standard library is
+copied. commander (https://github.com/tj/commander.js, MIT) was read as a second reference; nothing of it is copied.
