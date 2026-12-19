@@ -7,35 +7,35 @@ import ( std.io, std.reflect )
  * class becomes (click's Option and Argument). It knows its names on the command line, what kind of
  * value it takes - from the field's type - and how to write a value into the field.
  *
- *     @option("port", "p", "The port")  port : _int64 = 8080;       // --port INTEGER, -p
+ *     @option("port", "p", "The port")  port : long = 8080;       // --port INTEGER, -p
  *     @flag("verbose", "v")             verbose : bool = false;      // -v, --verbose
- *     @count("verbose", "v")            verbosity : _int64 = 0;      // -vvv gives 3
+ *     @count("verbose", "v")            verbosity : long = 0;      // -vvv gives 3
  *     @argument("folder")               folder : string = ".";      // FOLDER
  *
- * The value's type is the field's: a whole number (`_int64` and the other whole kinds), `decimal`,
+ * The value's type is the field's: a whole number (`long` and the other whole kinds), `double`,
  * `bool`, `string`, a `file` (std.io; the path is not checked), an enum (its names are the choices),
  * or a `list<...>` of one of those for an option that may be repeated or an argument that takes
  * several values. A text that does not fit is refused with click's words ("'x' is not a valid
  * integer.").
  */
 class parameter {
-    static const OPTION : _int64 = 1;
-    static const FLAG : _int64 = 2;
-    static const COUNT : _int64 = 3;
-    static const ARGUMENT : _int64 = 4;
+    static const OPTION : long = 1;
+    static const FLAG : long = 2;
+    static const COUNT : long = 3;
+    static const ARGUMENT : long = 4;
     /** the --help option the command adds itself */
-    static const HELP : _int64 = 5;
+    static const HELP : long = 5;
     /** the --version option of the program */
-    static const VERSION : _int64 = 6;
+    static const VERSION : long = 6;
 
-    static const TEXT : _int64 = 1;
-    static const INTEGER : _int64 = 2;
-    static const FLOAT : _int64 = 3;
-    static const BOOLEAN : _int64 = 4;
-    static const FILE : _int64 = 5;
+    static const TEXT : long = 1;
+    static const INTEGER : long = 2;
+    static const FLOAT : long = 3;
+    static const BOOLEAN : long = 4;
+    static const FILE : long = 5;
 
     /** OPTION, FLAG, COUNT, ARGUMENT, HELP or VERSION */
-    kind : _int64;
+    kind : long;
     /** the field's name: what the value is stored as */
     name : string;
     /** the field, for reading the default and writing the value; null for HELP and VERSION */
@@ -47,7 +47,7 @@ class parameter {
     help : string = "";
     required : bool = false;
     /** how many values one occurrence takes: 1, a count, or -1 for all that are left (arguments only) */
-    nargs : _int64 = 1;
+    nargs : long = 1;
     /** the field is a list: every occurrence is kept */
     multiple : bool = false;
     /** the environment variable that stands in when the option is not given; "" for none */
@@ -57,15 +57,15 @@ class parameter {
     /** the placeholder written in the help instead of the type's; "" for the type's */
     metavar : string = "";
     /** TEXT, INTEGER, FLOAT, BOOLEAN or FILE: what one value is */
-    value_type : _int64 = 1;
+    value_type : long = 1;
     /** the texts a value may be; null when any text goes */
     choices : list<string>? = null;
     case_sensitive : bool = true;
     /** the enum the field holds (its names are the choices), or null */
     enum_class : class_info? = null;
     has_range : bool = false;
-    range_low : decimal = 0;
-    range_high : decimal = 0;
+    range_low : double = 0;
+    range_high : double = 0;
     /** the range has a lower bound only (@at_least) */
     open_high : bool = false;
     /** the field's value before parsing, as text, for "[default: ...]"; "" when there is nothing to show */
@@ -73,7 +73,7 @@ class parameter {
     /** the field's value before parsing, for a flag: on or off */
     default_on : bool = false;
 
-    parameter(kind: _int64, name: string, field: field_info?) {
+    parameter(kind: long, name: string, field: field_info?) {
         self->kind = kind;
         self->name = name;
         self->field = field;
@@ -129,21 +129,21 @@ class parameter {
     /** the placeholder for one value: TEXT, INTEGER, FLOAT, BOOLEAN, FILENAME, or the choices */
     def make_metavar() : string {
         if(metavar != "") { return metavar; }
-        var : string = type_metavar();
+        shown : string = type_metavar();
         if(kind == ARGUMENT) {
             if(has_choices()) {
                 joined := io_strings.join(choice_texts(), "|");
-                if(required) { var = "{" + joined + "}"; } else { var = "[" + joined + "]"; }
+                if(required) { shown = "{" + joined + "}"; } else { shown = "[" + joined + "]"; }
             } else {
-                var = io_strings.to_upper(io_strings.replace_char(name, '-', '_'));
-                if(!required) { var = "[" + var + "]"; }
+                shown = io_strings.to_upper(io_strings.replace_char(name, '-', '_'));
+                if(!required) { shown = "[" + shown + "]"; }
             }
-            if(nargs != 1) { var = var + "..."; }
-            return var;
+            if(nargs != 1) { shown = shown + "..."; }
+            return shown;
         }
-        if(has_choices()) { var = "[" + io_strings.join(choice_texts(), "|") + "]"; }
-        if(nargs != 1) { var = var + "..."; }
-        return var;
+        if(has_choices()) { shown = "[" + io_strings.join(choice_texts(), "|") + "]"; }
+        if(nargs != 1) { shown = shown + "..."; }
+        return shown;
     }
 
     private def type_metavar() : string {
@@ -173,7 +173,7 @@ class parameter {
         // the short names first: sorted by the length of the prefix, as click joins them
         sorted := new list<string>();
         sorted.add_all(names);
-        sorted.sort({ a: string, b: string -> (decimal) return option_names.prefix_of(a).size() - option_names.prefix_of(b).size(); });
+        sorted.sort({ a: string, b: string -> (double) return option_names.prefix_of(a).size() - option_names.prefix_of(b).size(); });
         text := io_strings.join(sorted, ", ");
         if(!is_flag()) { text = text + " " + make_metavar(); }
         return text;
@@ -224,7 +224,7 @@ class parameter {
         if(kind == ARGUMENT) { return "'" + make_metavar() + "'"; }
         sorted := new list<string>();
         sorted.add_all(opts);
-        sorted.sort({ a: string, b: string -> (decimal) return option_names.prefix_of(a).size() - option_names.prefix_of(b).size(); });
+        sorted.sort({ a: string, b: string -> (double) return option_names.prefix_of(a).size() - option_names.prefix_of(b).size(); });
         quoted := new list<string>();
         foreach(one in sorted) { quoted.add("'" + one + "'"); }
         if(quoted.size() == 0) { quoted.add("'" + spec() + "'"); }
@@ -239,14 +239,14 @@ class parameter {
      */
     def assign(target: object, tokens: list<string>) {
         if(kind == COUNT) {
-            count : decimal = tokens.size();
+            count : double = tokens.size();
             check_range(count);
             field!!.write(target, count);
             return;
         }
         if(multiple) {
             if(nargs > 1 && tokens.size() % nargs != 0) {
-                given : _int64 = tokens.size();
+                given : long = tokens.size();
                 throw new bad_parameter("Takes " + nargs + " values but " + given + (given == 1 ? " was" : " were") + " given.");
             }
             write_list(target, tokens);
@@ -271,11 +271,11 @@ class parameter {
 
     private def write_list(target: object, tokens: list<string>) {
         if(value_type == INTEGER) {
-            made := new list<_int64>();
+            made := new list<long>();
             foreach(text in tokens) { made.add(to_integer(text)); }
             field!!.write(target, made);
         } else if(value_type == FLOAT) {
-            made := new list<decimal>();
+            made := new list<double>();
             foreach(text in tokens) { made.add(to_float(text)); }
             field!!.write(target, made);
         } else if(value_type == BOOLEAN) {
@@ -294,19 +294,19 @@ class parameter {
     }
 
     /** the text as a whole number: an optional sign and digits, blanks around it allowed */
-    def to_integer(text: string) : decimal {
+    def to_integer(text: string) : double {
         trimmed := io_strings.trim(text);
         if(!io_strings.is_int(trimmed)) { throw new bad_parameter("'" + text + "' is not a valid integer."); }
-        value : decimal = io_strings.parse_int(trimmed);
+        value : double = io_strings.parse_int(trimmed);
         check_range(value);
         return value;
     }
 
     /** the text as a number with a fraction */
-    def to_float(text: string) : decimal {
+    def to_float(text: string) : double {
         trimmed := io_strings.trim(text);
         if(!io_strings.is_number(trimmed)) { throw new bad_parameter("'" + text + "' is not a valid float."); }
-        value : decimal = io_strings.parse_number(trimmed);
+        value : double = io_strings.parse_number(trimmed);
         check_range(value);
         return value;
     }
@@ -340,7 +340,7 @@ class parameter {
         throw new bad_parameter("'" + text + "' is not one of " + io_strings.join(quoted, ", ") + ".");
     }
 
-    private def check_range(value: decimal) {
+    private def check_range(value: double) {
         if(!has_range) { return; }
         if(value < range_low || (!open_high && value > range_high)) {
             throw new bad_parameter(io_strings.number_to_string(value) + " is not in the range " + range_description() + ".");
@@ -359,7 +359,7 @@ class option_names {
     /** "--" of "--port", "-" of "-p", "/" of "/debug"; "" when the name starts with a letter or digit */
     static def prefix_of(opt: string) : string {
         if(opt.size() == 0) { return ""; }
-        first : _int64 = opt.data!![0];
+        first : long = opt.data!![0];
         if(character.is_letter(first) || character.is_digit(first) || first == '_') { return ""; }
         if(opt.size() > 1 && opt.data!![1] == first) { return io_strings.slice(opt, 0, 2); }
         return io_strings.slice(opt, 0, 1);
@@ -384,7 +384,7 @@ class option_names {
     }
 
     /** 1 for a word that means true, 0 for false, -1 for anything else */
-    static def boolean_of(text: string) : _int64 {
+    static def boolean_of(text: string) : long {
         word := io_strings.to_lower(io_strings.trim(text));
         if(word == "1" || word == "true" || word == "t" || word == "yes" || word == "y" || word == "on") { return 1; }
         if(word == "0" || word == "false" || word == "f" || word == "no" || word == "n" || word == "off" || word == "") { return 0; }

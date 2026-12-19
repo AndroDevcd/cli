@@ -4,10 +4,10 @@ import ( std.testing, std.io, cli )
 
 /** what one run of a program gave: the exit code and everything it wrote */
 class outcome {
-    code : _int64;
+    code : long;
     text : string;
 
-    outcome(code: _int64, text: string) {
+    outcome(code: long, text: string) {
         self->code = code;
         self->text = text;
     }
@@ -37,7 +37,7 @@ class runs {
     }
 
     /** the same, the help `width` wide */
-    static def of<t>(line: string, width: _int64) : outcome {
+    static def of<t>(line: string, width: long) : outcome {
         return program(cli.program<t>().width(width), line);
     }
 
@@ -87,7 +87,7 @@ class failures {
     }
 
     /** the exit code must be `expected` */
-    def code(name: string, got: _int64, expected: _int64) {
+    def code(name: string, got: long, expected: long) {
         if(got != expected) { found.add("[" + name + "] exit code " + got + " expected " + expected); }
     }
 

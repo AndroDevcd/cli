@@ -144,7 +144,7 @@ class command_spec {
      * serve"), `parent` the object of the command above (null for the root). Throws cli_exit when
      * --help or --version were answered or a usage error was shown.
      */
-    def run(program: cli_program, path: string, args: list<string>, parent: object?) : _int64 {
+    def run(program: cli_program, path: string, args: list<string>, parent: object?) : long {
         self->program = program;
         is_root : bool = parent == null && path == program.program_name;
         if(args.size() == 0 && children.size() > 0) {
@@ -201,10 +201,10 @@ class command_spec {
             show_usage_error(program, path, new usage_error(message));
             throw new cli_exit(2);
         }
-        own : _int64 = invoke(program, path, instance);
+        own : long = invoke(program, path, instance);
         if(own != 0) { return own; }
         rest := new list<string>();
-        for(i : _int64 = 1; i < result.rest.size(); i++) { rest.add(result.rest.at(i)); }
+        for(i : long = 1; i < result.rest.size(); i++) { rest.add(result.rest.at(i)); }
         // the sub command's place names the arguments of this command too: "cli NAME VAL cmd" (click's command_path)
         child_path := path;
         foreach(param in params) {
@@ -279,7 +279,7 @@ class command_spec {
     }
 
     /** call run() of the object, when the class has one; a whole number it gives is the exit code. A usage_error it throws is shown. */
-    private def invoke(program: cli_program, path: string, instance: object?) : _int64 {
+    private def invoke(program: cli_program, path: string, instance: object?) : long {
         if(instance == null || shape == null) { return 0; }
         found := shape!!.function("run", 0);
         if(found == null) { return 0; }
@@ -291,8 +291,17 @@ class command_spec {
             throw new cli_exit(2);
         }
         if(given == null || !found!!.result.is_number) { return 0; }
-        if(found!!.result.kind == type_info.DECIMAL) { return (given as double).value; }
-        return (given as long).value;
+        // the result comes in the number class of its own type
+        kind : long = found!!.result.kind;
+        if(kind == type_info.DECIMAL) { return (given as double_ref).value as long; }
+        if(kind == type_info.INT64) { return (given as long_ref).value; }
+        if(kind == type_info.INT32) { return (given as int_ref).value; }
+        if(kind == type_info.INT16) { return (given as short_ref).value; }
+        if(kind == type_info.INT8) { return (given as char_ref).value; }
+        if(kind == type_info.UINT8) { return (given as uchar_ref).value; }
+        if(kind == type_info.UINT16) { return (given as ushort_ref).value; }
+        if(kind == type_info.UINT32) { return (given as uint_ref).value; }
+        return (given as ulong_ref).value as long;
     }
 
     private def show_usage_error(program: cli_program, path: string, e: usage_error) {
@@ -337,7 +346,7 @@ class command_spec {
         f.write_usage(path, usage_pieces(p));
         // the text ends at a form feed (click: what follows is for other readers of the text)
         text := help;
-        cut : _int64 = io_strings.index_of(text, 12);
+        cut : long = io_strings.index_of(text, 12);
         if(cut >= 0) { text = io_strings.slice(text, 0, cut); }
         if(text_wrap.words(text).size() > 0) {
             f.write_paragraph();
@@ -364,10 +373,10 @@ class command_spec {
         shown := new list<command_spec>();
         foreach(one in children) { if(!one.is_hidden) { shown.add(one); } }
         if(shown.size() > 0) {
-            shown.sort({ a: command_spec, b: command_spec -> (decimal) return io_strings.compare(a.name, b.name); });
-            widest : _int64 = 0;
+            shown.sort({ a: command_spec, b: command_spec -> (double) return io_strings.compare(a.name, b.name); });
+            widest : long = 0;
             foreach(one in shown) { if(one.name.size() > widest) { widest = one.name.size(); } }
-            limit : _int64 = f.width - 6 - widest;
+            limit : long = f.width - 6 - widest;
             rows := new list<help_row>();
             foreach(one in shown) { rows.add(new help_row(one.name, text_wrap.short_help(one.help, limit))); }
             f.section("Commands") { it.write_dl(rows); };
@@ -376,7 +385,7 @@ class command_spec {
     }
 
     private static def strip_line_ends(text: string) : string {
-        end : _int64 = text.size();
+        end : long = text.size();
         while(end > 0 && text.data!![end - 1] == '\n') { end--; }
         return io_strings.slice(text, 0, end);
     }
@@ -394,22 +403,22 @@ class parameter_builder {
         if(o != null) {
             made = new parameter(parameter.OPTION, field.name, field);
             made!!.opts.add(option_names.long_option(o!!.name == "" ? dashed_name(field.name) : o!!.name));
-            if(o!!.short != "") { made!!.opts.add(option_names.short_option(o!!.short)); }
+            if(o!!.short_name != "") { made!!.opts.add(option_names.short_option(o!!.short_name)); }
             made!!.help = o!!.help;
         } else if(fl != null) {
             made = new parameter(parameter.FLAG, field.name, field);
             made!!.opts.add(option_names.long_option(fl!!.name == "" ? dashed_name(field.name) : fl!!.name));
-            if(fl!!.short != "") { made!!.opts.add(option_names.short_option(fl!!.short)); }
+            if(fl!!.short_name != "") { made!!.opts.add(option_names.short_option(fl!!.short_name)); }
             made!!.help = fl!!.help;
             switched_off := field.find<off>();
             if(switched_off != null) {
                 made!!.secondary_opts.add(option_names.long_option(switched_off!!.name));
-                if(switched_off!!.short != "") { made!!.secondary_opts.add(option_names.short_option(switched_off!!.short)); }
+                if(switched_off!!.short_name != "") { made!!.secondary_opts.add(option_names.short_option(switched_off!!.short_name)); }
             }
         } else if(c != null) {
             made = new parameter(parameter.COUNT, field.name, field);
             made!!.opts.add(option_names.long_option(c!!.name == "" ? dashed_name(field.name) : c!!.name));
-            if(c!!.short != "") { made!!.opts.add(option_names.short_option(c!!.short)); }
+            if(c!!.short_name != "") { made!!.opts.add(option_names.short_option(c!!.short_name)); }
             made!!.help = c!!.help;
             made!!.has_range = true;
             made!!.range_low = 0;

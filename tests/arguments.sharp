@@ -21,7 +21,7 @@ class copy_many {
 class copy_point {
     static seen : string = "";
     @argument("name") name : string = "";
-    @argument("point") @takes(2) point : list<_int64> = new list<_int64>();
+    @argument("point") @takes(2) point : list<long> = new list<long>();
     def run() { seen = "name=" + name + "\npoint=" + point.at(0) + "/" + point.at(1); }
 }
 
@@ -82,13 +82,13 @@ class one_optional {
 @command("cli")
 class documented {
     @argument("name", "The name to print") name : string = "";
-    @option("count", "", "number of greetings") count : _int64 = 1;
+    @option("count", "", "number of greetings") count : long = 1;
     def run() { }
 }
 
 @command("cli")
 class options_only {
-    @option("count", "", "number of greetings") count : _int64 = 1;
+    @option("count", "", "number of greetings") count : long = 1;
     def run() { }
 }
 
@@ -182,12 +182,12 @@ class unit_then_cities {
 @command("cmd")
 class pair_with_default {
     static seen : string = "";
-    @argument("a") @takes(2) @optional a : list<_int64> = one_two();
+    @argument("a") @takes(2) @optional a : list<long> = one_two();
     def run() { seen = "(" + a.at(0) + "," + a.at(1) + ")"; }
 }
 
-def one_two() : list<_int64> {
-    made := new list<_int64>();
+def one_two() : list<long> {
+    made := new list<long>();
     made.add(1);
     made.add(2);
     return made;
@@ -335,7 +335,7 @@ tests "cli.arguments" {
         }
         test "one documented argument lists all of them" {
             lines := runs.of<one_documented>("--help").lines();
-            start : _int64 = lines.index_of("Positional arguments:");
+            start : long = lines.index_of("Positional arguments:");
             expect_true(start >= 0);
             expect(joined(lines.sub_list(start, start + 4))).should_be("Positional arguments:\n  SRC         Source path\n  DST\n  [EXTRA]...");
         }

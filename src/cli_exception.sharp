@@ -6,7 +6,7 @@ import ( std.io )
  * What a command throws to stop with a message: the runner prints "Error: <message>" and the
  * program ends with exit code 1 (click's ClickException). `cli.fail("...")` throws one.
  *
- *     def run() : _int64 {
+ *     def run() : long {
  *         if(!folder.exists()) { throw new cli_exception("no such folder: " + folder.path); }
  *         ...
  *     }
@@ -15,7 +15,7 @@ import ( std.io )
  */
 class cli_exception base exception {
     /** the exit code of the program: 1 for a plain cli_exception, 2 for a usage_error */
-    exit_code : _int64 = 1;
+    exit_code : long = 1;
 
     public cli_exception(message: string) -> base(message) {
     }
@@ -85,9 +85,9 @@ class missing_parameter base bad_parameter {
 
 /** the program stops without an error: --help and --version were answered (click's Exit); the exit code is 0 */
 class cli_exit base exception {
-    code : _int64 = 0;
+    code : long = 0;
 
-    public cli_exit(code: _int64) -> base("exit") {
+    public cli_exit(code: long) -> base("exit") {
         self->code = code;
     }
 }

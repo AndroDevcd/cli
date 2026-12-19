@@ -107,7 +107,7 @@ class option_parser {
     private def scan(args: list<string>, result: parse_result) {
         // the tokens as a stack: the first token on top
         stack := new list<string>();
-        for(i : _int64 = args.size() - 1; i >= 0; i--) { stack.add(args.at(i)); }
+        for(i : long = args.size() - 1; i >= 0; i--) { stack.add(args.at(i)); }
         looking : parameter? = null;
         looking_name : string = "";
         while(stack.size() > 0) {
@@ -116,7 +116,7 @@ class option_parser {
                 if(token == "--") {
                     while(stack.size() > 0) { result.rest.add(stack.pop_last()); }
                 } else if(looks_like_option(token)) {
-                    equals : _int64 = io_strings.index_of(token, '=');
+                    equals : long = io_strings.index_of(token, '=');
                     original_name := equals < 0 ? token : io_strings.slice(token, 0, equals);
                     value := equals < 0 ? "" : io_strings.slice_from(token, equals + 1);
                     found := long_opts.at(original_name);
@@ -148,17 +148,17 @@ class option_parser {
                         prefix := io_strings.slice(token, 0, 1);
                         chars := io_strings.slice_from(token, 1);
                         unmatched := new string_builder();
-                        for(i : _int64 = 0; i < chars.size(); i++) {
+                        for(i : long = 0; i < chars.size(); i++) {
                             original := prefix + io_strings.slice(chars, i, i + 1);
-                            short := short_opts.at(original);
-                            if(short == null) {
+                            short_opt := short_opts.at(original);
+                            if(short_opt == null) {
                                 if(!ignore_unknown) {
                                     throw new usage_error("No such option '" + original + "'.");
                                 }
                                 unmatched.append(io_strings.slice(chars, i, i + 1));
                                 continue;
                             }
-                            opt := short!!;
+                            opt := short_opt!!;
                             result.order.add(opt);
                             if(opt.is_flag()) {
                                 result.add(opt, flag_value(opt, original));
@@ -185,14 +185,14 @@ class option_parser {
                 if(opt.nargs == 1) {
                     result.add(opt, token);
                 } else {
-                    need : _int64 = opt.nargs - 1;
+                    need : long = opt.nargs - 1;
                     if(stack.size() < need) {
-                        given : _int64 = stack.size() + 1;
+                        given : long = stack.size() + 1;
                         throw new usage_error("Option '" + looking_name + "' requires " + opt.nargs + " values but " + given
                             + (given == 1 ? " was" : " were") + " given.");
                     }
                     result.add(opt, token);
-                    for(i : _int64 = 0; i < need; i++) { result.add(opt, stack.pop_last()); }
+                    for(i : long = 0; i < need; i++) { result.add(opt, stack.pop_last()); }
                 }
                 looking = null;
             }
@@ -218,18 +218,18 @@ class option_parser {
     private def assign_arguments(result: parse_result) {
         // the arguments as a stack: the first on top
         pending := new list<parameter>();
-        for(i : _int64 = arguments.size() - 1; i >= 0; i--) { pending.add(arguments.at(i)); }
+        for(i : long = arguments.size() - 1; i >= 0; i--) { pending.add(arguments.at(i)); }
         rest := result.rest;
         while(pending.size() > 0) {
             arg := pending.pop_last();
             result.order.add(arg);
             if(arg.nargs == 0 - 1) {
-                need : _int64 = 0;
+                need : long = 0;
                 foreach(other in pending) { if(other.nargs > 0) { need += other.nargs; } }
-                take : _int64 = rest.size() - need;
+                take : long = rest.size() - need;
                 if(take < 0) { take = 0; }
-                for(i : _int64 = 0; i < take; i++) { result.add(arg, rest.at(i)); }
-                for(i : _int64 = 0; i < take; i++) { rest.remove_at(0); }
+                for(i : long = 0; i < take; i++) { result.add(arg, rest.at(i)); }
+                for(i : long = 0; i < take; i++) { rest.remove_at(0); }
                 // the arguments after the rest are filled from the right: with too few texts the leftmost go missing
                 while(pending.size() > 0 && need > rest.size()) {
                     skipped := pending.pop_last();
@@ -239,9 +239,9 @@ class option_parser {
             } else if(arg.nargs == 1) {
                 if(rest.size() > 0) { result.add(arg, rest.pop_first()); }
             } else if(rest.size() >= arg.nargs) {
-                for(i : _int64 = 0; i < arg.nargs; i++) { result.add(arg, rest.pop_first()); }
+                for(i : long = 0; i < arg.nargs; i++) { result.add(arg, rest.pop_first()); }
             } else if(rest.size() > 0) {
-                given : _int64 = rest.size();
+                given : long = rest.size();
                 throw new usage_error("Argument '" + arg.make_metavar() + "' requires " + arg.nargs + " values but " + given
                     + (given == 1 ? " was" : " were") + " given.");
             }

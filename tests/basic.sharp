@@ -10,7 +10,7 @@ import ( std.testing, std.io, cli, cli_tests )
 
 @command("cli", "Hello World!")
 class hello {
-    static ran : _int64 = 0;
+    static ran : long = 0;
     def run() { ran++; }
 }
 
@@ -24,14 +24,14 @@ class string_option {
 @command("cli")
 class int_option {
     static seen : string = "";
-    @option("--i") i : _int64 = 42;
+    @option("--i") i : long = 42;
     def run() { seen = "I:[" + (i * 2) + "]"; }
 }
 
 @command("cli")
 class float_option {
     static seen : string = "";
-    @option("--f") f : decimal = 42.0;
+    @option("--f") f : double = 42.0;
     def run() { seen = "F:[" + f + "]"; }
 }
 
@@ -132,7 +132,7 @@ class summary_command {
 
 @command("cli")
 class exit_three {
-    def run() : _int64 { return 3; }
+    def run() : long { return 3; }
 }
 
 @command("cli")

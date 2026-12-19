@@ -30,7 +30,7 @@ class cli_program {
     program_name : string = "";
     /** "" for a program without --version */
     program_version : string = "";
-    help_width : _int64 = 78;
+    help_width : long = 78;
     show_defaults : bool = false;
     help_option_names : list<string> = new list<string>();
     out : cli_output = new console_output();
@@ -63,7 +63,7 @@ class cli_program {
         return self;
     }
 
-    def width(columns: _int64) : self {
+    def width(columns: long) : self {
         if(columns < 1) { throw new illegal_argument_exception("cli: the width must be at least 1"); }
         help_width = columns;
         return self;
@@ -107,14 +107,14 @@ class cli_program {
     }
 
     /** parse and run; the exit code */
-    def run(args: string[]) : _int64 {
+    def run(args: string[]) : long {
         all := new list<string>();
         foreach(arg in args) { all.add(arg); }
         return run(all);
     }
 
     /** parse and run; the exit code */
-    def run(args: list<string>) : _int64 {
+    def run(args: list<string>) : long {
         if(program_name == "") { program_name = root.name; }
         try {
             return root.run(self, program_name, args, null);

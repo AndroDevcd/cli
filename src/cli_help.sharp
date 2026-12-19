@@ -21,16 +21,16 @@ import ( std.io )
  */
 class help_formatter {
     /** the width of the page, including the indentation */
-    width : _int64 = 78;
+    width : long = 78;
     /** how much a section indents its lines */
-    indent_increment : _int64 = 2;
+    indent_increment : long = 2;
     /** the current indentation, in spaces */
-    current_indent : _int64 = 0;
+    current_indent : long = 0;
     private buffer : string_builder = new string_builder();
 
     help_formatter() { }
 
-    help_formatter(width: _int64) {
+    help_formatter(width: long) {
         self->width = width;
     }
 
@@ -54,7 +54,7 @@ class help_formatter {
 
     def write_usage(prog: string, args: string, prefix: string) {
         usage_prefix := io_strings.pad_left(prefix, current_indent, ' ') + prog + " ";
-        text_width : _int64 = width - current_indent;
+        text_width : long = width - current_indent;
         if(args.size() == 0) {
             write(rstrip_spaces(usage_prefix));
             write("\n");
@@ -66,7 +66,7 @@ class help_formatter {
         } else {
             write(usage_prefix);
             write("\n");
-            at : _int64 = current_indent;
+            at : long = current_indent;
             if(prefix.size() > at) { at = prefix.size(); }
             indent := io_strings.repeat(" ", at + 4);
             write(text_wrap.wrap(args, text_width, indent, indent));
@@ -102,12 +102,12 @@ class help_formatter {
         write_dl(rows, 30, 2);
     }
 
-    def write_dl(rows: list<help_row>, col_max: _int64, col_spacing: _int64) {
-        widest : _int64 = 0;
+    def write_dl(rows: list<help_row>, col_max: long, col_spacing: long) {
+        widest : long = 0;
         foreach(row in rows) {
             if(row.term.size() > widest) { widest = row.term.size(); }
         }
-        first_col : _int64 = widest;
+        first_col : long = widest;
         if(first_col > col_max) { first_col = col_max; }
         first_col += col_spacing;
         foreach(row in rows) {
@@ -122,12 +122,12 @@ class help_formatter {
                 write("\n");
                 write(io_strings.repeat(" ", first_col + current_indent));
             }
-            text_width : _int64 = width - first_col - 2;
+            text_width : long = width - first_col - 2;
             if(text_width < 10) { text_width = 10; }
             lines := io_strings.split_lines(text_wrap.wrap_paragraphs(row.text, text_width, "", ""));
             if(lines.size() > 0) {
                 write(lines.at(0) + "\n");
-                for(i : _int64 = 1; i < lines.size(); i++) {
+                for(i : long = 1; i < lines.size(); i++) {
                     write(io_strings.repeat(" ", first_col + current_indent) + lines.at(i) + "\n");
                 }
             } else {
@@ -158,7 +158,7 @@ class help_formatter {
     }
 
     private static def rstrip_spaces(text: string) : string {
-        end : _int64 = text.size();
+        end : long = text.size();
         while(end > 0 && text.data!![end - 1] == ' ') { end--; }
         return io_strings.slice(text, 0, end);
     }
@@ -185,9 +185,9 @@ class text_wrap {
     /** the words of `text`: runs of anything that is not white space */
     static def words(text: string) : list<string> {
         found := new list<string>();
-        n : _int64 = text.size();
-        start : _int64 = 0 - 1;
-        for(i : _int64 = 0; i <= n; i++) {
+        n : long = text.size();
+        start : long = 0 - 1;
+        for(i : long = 0; i <= n; i++) {
             space : bool = i == n || character.is_whitespace(text.data!![i]);
             if(space) {
                 if(start >= 0) { found.add(io_strings.slice(text, start, i)); start = 0 - 1; }
@@ -201,9 +201,9 @@ class text_wrap {
     /** the chunks of `text`: words and the runs of white space between them, in order (Python's TextWrapper keeps both) */
     static def chunks(text: string) : list<string> {
         found := new list<string>();
-        n : _int64 = text.size();
-        start : _int64 = 0;
-        for(i : _int64 = 1; i <= n; i++) {
+        n : long = text.size();
+        start : long = 0;
+        for(i : long = 1; i <= n; i++) {
             if(i == n || character.is_whitespace(text.data!![i]) != character.is_whitespace(text.data!![start])) {
                 found.add(io_strings.slice(text, start, i));
                 start = i;
@@ -221,18 +221,18 @@ class text_wrap {
      * other with `subsequent`. White space between words is kept as it is inside a line and
      * dropped at the ends of the lines. A text without words gives "".
      */
-    static def wrap(text: string, width: _int64, initial: string, subsequent: string) : string {
+    static def wrap(text: string, width: long, initial: string, subsequent: string) : string {
         if(width <= 0) { throw new illegal_argument_exception("text_wrap: invalid width " + width + " (must be > 0)"); }
         // the chunks as a stack, the first on top
         stack := new list<string>();
         all := chunks(text);
-        for(i : _int64 = all.size() - 1; i >= 0; i--) { stack.add(all.at(i)); }
+        for(i : long = all.size() - 1; i >= 0; i--) { stack.add(all.at(i)); }
         lines := new list<string>();
         while(stack.size() > 0) {
             indent := lines.size() == 0 ? initial : subsequent;
-            room : _int64 = width - indent.size();
+            room : long = width - indent.size();
             line := new list<string>();
-            length : _int64 = 0;
+            length : long = 0;
             // white space at the start of a line that is not the first is dropped
             if(lines.size() > 0 && is_blank(stack.at(stack.size() - 1))) { stack.pop_last(); }
             while(stack.size() > 0) {
@@ -258,12 +258,12 @@ class text_wrap {
      * paragraph whose first line is "\b" alone (the backspace character, as click has it) is not
      * re-wrapped: its lines are written as they are, indented.
      */
-    static def wrap_paragraphs(text: string, width: _int64, initial: string, subsequent: string) : string {
+    static def wrap_paragraphs(text: string, width: long, initial: string, subsequent: string) : string {
         paragraphs := new list<string>();
         lines := io_strings.split_lines(expand_tabs(text));
         buffer := new list<string>();
-        indent : _int64 = 0 - 1;
-        for(i : _int64 = 0; i <= lines.size(); i++) {
+        indent : long = 0 - 1;
+        for(i : long = 0; i <= lines.size(); i++) {
             if(i == lines.size() || lines.at(i).size() == 0) {
                 if(buffer.size() > 0) {
                     paragraphs.add(one_paragraph(buffer, indent < 0 ? 0 : indent, width, initial, subsequent));
@@ -283,11 +283,11 @@ class text_wrap {
         return io_strings.join(paragraphs, "\n\n");
     }
 
-    private static def one_paragraph(buffer: list<string>, indent: _int64, width: _int64, initial: string, subsequent: string) : string {
+    private static def one_paragraph(buffer: list<string>, indent: long, width: long, initial: string, subsequent: string) : string {
         extra := io_strings.repeat(" ", indent);
         if(io_strings.trim(buffer.at(0)) == "\b") {
             raw := new list<string>();
-            for(i : _int64 = 1; i < buffer.size(); i++) {
+            for(i : long = 1; i < buffer.size(); i++) {
                 raw.add((i == 1 ? initial : subsequent) + extra + buffer.at(i));
             }
             return io_strings.join(raw, "\n");
@@ -300,15 +300,15 @@ class text_wrap {
      * short help of a command: _make_default_short_help). Only the first paragraph counts, a period
      * ends the sentence when the text ends there or the next word does not start in lower case.
      */
-    static def short_help(text: string, limit: _int64) : string {
+    static def short_help(text: string, limit: long) : string {
         first := text;
-        cut : _int64 = io_strings.index_of_text(text, "\n\n", 0);
+        cut : long = io_strings.index_of_text(text, "\n\n", 0);
         if(cut >= 0) { first = io_strings.slice(text, 0, cut); }
         all := words(first);
         if(all.size() > 0 && all.at(0) == "\b") { all.remove_at(0); }
         if(all.size() == 0) { return ""; }
-        last : _int64 = all.size() - 1;
-        for(i : _int64 = 0; i <= last; i++) {
+        last : long = all.size() - 1;
+        for(i : long = 0; i <= last; i++) {
             word := all.at(i);
             if(io_strings.ends_with(word, ".") && (i == last || !is_lower(all.at(i + 1).data!![0]))) {
                 while(all.size() > i + 1) { all.pop_last(); }
@@ -326,11 +326,11 @@ class text_wrap {
     static def expand_tabs(text: string) : string {
         if(io_strings.index_of(text, 9) < 0) { return text; }
         made := new string_builder();
-        column : _int64 = 0;
-        for(i : _int64 = 0; i < text.size(); i++) {
-            ch : _int64 = text.data!![i];
+        column : long = 0;
+        for(i : long = 0; i < text.size(); i++) {
+            ch : long = text.data!![i];
             if(ch == 9) {
-                spaces : _int64 = 8 - (column % 8);
+                spaces : long = 8 - (column % 8);
                 made.append(io_strings.repeat(" ", spaces));
                 column += spaces;
             } else {
@@ -343,12 +343,12 @@ class text_wrap {
     }
 
     private static def lstrip(text: string) : string {
-        start : _int64 = 0;
+        start : long = 0;
         while(start < text.size() && character.is_whitespace(text.data!![start])) { start++; }
         return io_strings.slice(text, start, text.size());
     }
 
-    private static def is_lower(ch: _int64) : bool {
+    private static def is_lower(ch: long) : bool {
         return ch >= 'a' && ch <= 'z';
     }
 }
@@ -361,7 +361,7 @@ class close_matches {
     /** the up to three of `candidates` that are at least 60% like `word`, best first */
     static def of(word: string, candidates: list<string>) : list<string> {
         scored := new list<string>();
-        scores := new list<decimal>();
+        scores := new list<double>();
         foreach(candidate in candidates) {
             score := ratio(word, candidate);
             if(score >= 0.6) {
@@ -371,10 +371,10 @@ class close_matches {
         }
         // the three best; a tie is broken by the text (the larger text first, as Python's heapq.nlargest does)
         best := new list<string>();
-        taken := new list<_int64>();
+        taken := new list<long>();
         while(best.size() < 3 && best.size() < scored.size()) {
-            pick : _int64 = 0 - 1;
-            for(i : _int64 = 0; i < scored.size(); i++) {
+            pick : long = 0 - 1;
+            for(i : long = 0; i < scored.size(); i++) {
                 if(taken.contains(i)) { continue; }
                 if(pick < 0 || scores.at(i) > scores.at(pick)
                     || (scores.at(i) == scores.at(pick) && io_strings.compare(scored.at(i), scored.at(pick)) > 0)) {
@@ -400,21 +400,21 @@ class close_matches {
     }
 
     /** 2 * matching characters / (|a| + |b|): the longest common block, then the same left and right of it */
-    static def ratio(a: string, b: string) : decimal {
-        total : _int64 = a.size() + b.size();
+    static def ratio(a: string, b: string) : double {
+        total : long = a.size() + b.size();
         if(total == 0) { return 1.0; }
-        matched : _int64 = matching(a.data!!, 0, a.size(), b.data!!, 0, b.size());
+        matched : long = matching(a.data!!, 0, a.size(), b.data!!, 0, b.size());
         return 2.0 * matched / total;
     }
 
-    private static def matching(a: _int8[], a_low: _int64, a_high: _int64, b: _int8[], b_low: _int64, b_high: _int64) : _int64 {
+    private static def matching(a: char[], a_low: long, a_high: long, b: char[], b_low: long, b_high: long) : long {
         if(a_low >= a_high || b_low >= b_high) { return 0; }
-        best_i : _int64 = a_low;
-        best_j : _int64 = b_low;
-        best_size : _int64 = 0;
-        for(i : _int64 = a_low; i < a_high; i++) {
-            for(j : _int64 = b_low; j < b_high; j++) {
-                k : _int64 = 0;
+        best_i : long = a_low;
+        best_j : long = b_low;
+        best_size : long = 0;
+        for(i : long = a_low; i < a_high; i++) {
+            for(j : long = b_low; j < b_high; j++) {
+                k : long = 0;
                 while(i + k < a_high && j + k < b_high && a[i + k] == b[j + k]) { k++; }
                 if(k > best_size) { best_i = i; best_j = j; best_size = k; }
             }

@@ -60,7 +60,7 @@ class needs_metavar {
 
 @command("cmd")
 class needs_int_metavar {
-    @argument("arg") @metavar("metavar") arg : _int64 = 0;
+    @argument("arg") @metavar("metavar") arg : long = 0;
     def run() { }
 }
 
@@ -318,7 +318,7 @@ def rstripped(text: string) : string {
     lines := io_strings.split_lines(text);
     made := new list<string>();
     foreach(line in lines) {
-        end : _int64 = line.size();
+        end : long = line.size();
         while(end > 0 && line.data!![end - 1] == ' ') { end--; }
         made.add(io_strings.slice(line, 0, end));
     }

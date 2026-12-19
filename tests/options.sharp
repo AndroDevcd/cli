@@ -20,7 +20,7 @@ class prefixes {
 @command("cli")
 class counting {
     static seen : string = "";
-    @count("verbose", "v", "Verbosity") @range(0, 3) v : _int64 = 0;
+    @count("verbose", "v", "Verbosity") @range(0, 3) v : long = 0;
     def run() { seen = "verbosity=" + v; }
 }
 
@@ -44,20 +44,20 @@ class flag_with_value {
 
 @command("cli")
 class count_with_value {
-    @count("flag") flag : _int64 = 0;
+    @count("flag") flag : long = 0;
     def run() { }
 }
 
 @command("cli")
 class two_values {
     static seen : string = "";
-    @option("point", "p") @takes(2) point : list<_int64> = new list<_int64>();
+    @option("point", "p") @takes(2) point : list<long> = new list<long>();
     def run() { seen = io_strings.join(texts_of(point), ","); }
 }
 
 @command("cli")
 class three_values {
-    @option("point", "p") @takes(3) point : list<_int64> = new list<_int64>();
+    @option("point", "p") @takes(3) point : list<long> = new list<long>();
     def run() { }
 }
 
@@ -106,14 +106,14 @@ class env_shout {
 @command("cli")
 class env_count {
     static seen : string = "";
-    @count("verbose", "v") @env("VERBOSE") verbose : _int64 = 0;
+    @count("verbose", "v") @env("VERBOSE") verbose : long = 0;
     def run() { seen = "" + verbose; }
 }
 
 @command("cmd")
 class multiple_default {
     @option("arg1") @show_default arg1 : list<string> = defaults_foo_bar();
-    @option("arg2") @show_default arg2 : list<_int64> = new list<_int64>();
+    @option("arg2") @show_default arg2 : list<long> = new list<long>();
     def run() { }
 }
 
@@ -124,7 +124,7 @@ def defaults_foo_bar() : list<string> {
     return made;
 }
 
-def texts_of(numbers: list<_int64>) : list<string> {
+def texts_of(numbers: list<long>) : list<string> {
     made := new list<string>();
     foreach(n in numbers) { made.add("" + n); }
     return made;
@@ -133,9 +133,9 @@ def texts_of(numbers: list<_int64>) : list<string> {
 @command("cli")
 class negatives {
     static seen : string = "";
-    @option("num", "n") num : _int64 = 0;
-    @option("pair") @takes(2) pair : list<_int64> = new list<_int64>();
-    @option("many", "m") many : list<_int64> = new list<_int64>();
+    @option("num", "n") num : long = 0;
+    @option("pair") @takes(2) pair : list<long> = new list<long>();
+    @option("many", "m") many : list<long> = new list<long>();
     @flag("v") v : bool = false;
     def run() { seen = "" + num + " (" + io_strings.join(texts_of(pair), ",") + ") (" + io_strings.join(texts_of(many), ",") + ")"; }
 }
@@ -236,7 +236,7 @@ class single_flag_off {
 class empty_default {
     @option("limit") @show_default limit : string = "";
     @option("a", "", "values") @show_default a : list<string> = new list<string>();
-    @option("port") @show_default port : _int64 = 8080;
+    @option("port") @show_default port : long = 8080;
     def run() { }
 }
 

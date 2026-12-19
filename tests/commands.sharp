@@ -82,7 +82,7 @@ class remote_group {
 class remote_add {
     static seen : string = "";
     @argument("name") name : string = "";
-    def run() : _int64 { seen = "added " + name; return 7; }
+    def run() : long { seen = "added " + name; return 7; }
 }
 
 @command("cmd")
@@ -138,13 +138,13 @@ tests "cli.commands" {
             rows.add(new row("obj1 --help", "Show this message and exit."));
             rows.add(new row("obj1 move", "obj=obj1\nmove\n"));
             rows.add(new row("", "Show this message and exit."));
-            codes := new list<_int64>();
+            codes := new list<long>();
             codes.add(2);
             codes.add(0);
             codes.add(0);
             codes.add(2);
             failed := new failures();
-            for(i : _int64 = 0; i < rows.size(); i++) {
+            for(i : long = 0; i < rows.size(); i++) {
                 r := rows.at(i);
                 group_with_obj.seen = "";
                 p := cli.program<group_with_obj>().name("cli");

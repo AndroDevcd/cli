@@ -12,13 +12,13 @@ import ( std.io )
  *
  *     @command("serve", "Serve the folder over HTTP.")
  *     class serve {
- *         @option("port", "p", "The port to listen on")   port : _int64 = 8080;
+ *         @option("port", "p", "The port to listen on")   port : long = 8080;
  *         @flag("verbose", "v")                           verbose : bool = false;
  *         @option("mode")                                 mode : mode = mode.dev;        // --mode [dev|prod]
  *         @option("tag", "t", "May be repeated")          tags : list<string> = new list<string>();
  *         @argument("folder") @optional                   folder : string = ".";
  *
- *         def run() : _int64 {
+ *         def run() : long {
  *             println("serving " + folder + " on " + port);
  *             return 0;
  *         }
@@ -42,10 +42,10 @@ import ( std.io )
  * THE ANNOTATIONS (the values by position, or all of them by name: `@option(name: "port", help: "...")`):
  *
  *     @command(name, help)               on the class; without a name the class's name (`_` as `-`)
- *     @option(name, short, help)         an option with a value; without a name the field's name (`_` as `-`)
- *     @flag(name, short, help)           a bool switched on by its name
- *     @off(name, short)                  with @flag: the name that switches it off ("no-color" is --no-color)
- *     @count(name, short, help)          a whole number that counts the occurrences: -vvv is 3
+ *     @option(name, short_name, help)    an option with a value; without a name the field's name (`_` as `-`)
+ *     @flag(name, short_name, help)      a bool switched on by its name
+ *     @off(name, short_name)             with @flag: the name that switches it off ("no-color" is --no-color)
+ *     @count(name, short_name, help)     a whole number that counts the occurrences: -vvv is 3
  *     @argument(name, help)              a positional value
  *     @takes(2)                          with @option or @argument on a list field: two values at a time (`--point 1 2`)
  *     @rest                              the argument takes everything left (a list field); zero or more
@@ -60,7 +60,7 @@ import ( std.io )
  *     @hidden                            not in the help (a field, or a whole command class)
  *     @parent                            in a sub command: the field gets the object of the command above it
  *
- * A VALUE'S TYPE is the field's: `_int64` (and the other whole kinds) is an integer, `decimal` a
+ * A VALUE'S TYPE is the field's: `long` (and the other whole kinds) is an integer, `double` a
  * float, `bool` a boolean (1/0, true/false, yes/no, on/off, t/f, y/n), `string` text, a `file`
  * (std.io) a path, an enum one of its names, and a `list<...>` of those for an option that may be
  * repeated or an argument of several values.
@@ -97,17 +97,17 @@ class cli {
     }
 
     /** make the program in the block and run it with `args`: the exit code */
-    static def run(args: string[], block: (cli_program)()) : _int64 {
+    static def run(args: string[], block: (cli_program)()) : long {
         return program(block).run(args);
     }
 
     /** run the one command `t` with `args`: the exit code */
-    static def run<t>(args: string[]) : _int64 {
+    static def run<t>(args: string[]) : long {
         return program<t>().run(args);
     }
 
     /** run the command `t`, set up in the block, with `args`: the exit code */
-    static def run<t>(args: string[], block: (cli_program)()) : _int64 {
+    static def run<t>(args: string[], block: (cli_program)()) : long {
         return program<t>(block).run(args);
     }
 
@@ -127,24 +127,24 @@ annotation command(name: string = "", help: string = "") on class
 
 /**
  * On a field: an option with a value. `name` without its dashes ("port" is --port, one letter "f" is -f; "++foo" or
- * "/debug" are taken as written), `short` one letter.
+ * "/debug" are taken as written), `short_name` one letter.
  */
-annotation option(name: string = "", short: string = "", help: string = "") on field
+annotation option(name: string = "", short_name: string = "", help: string = "") on field
 
 /** on a bool field: a flag, switched on by its name. @off beside it names what switches it off */
-annotation flag(name: string = "", short: string = "", help: string = "") on field
+annotation flag(name: string = "", short_name: string = "", help: string = "") on field
 
 /** with @flag: the name that switches the flag off ("no-color" is --no-color) and its letter: @off("no-shout", "S") */
-annotation off(name: string, short: string = "") on field
+annotation off(name: string, short_name: string = "") on field
 
 /** on a whole-number field: a flag that counts how often it is given (-vvv is 3) */
-annotation count(name: string = "", short: string = "", help: string = "") on field
+annotation count(name: string = "", short_name: string = "", help: string = "") on field
 
 /** on a field: a positional argument. `name` is shown in capitals in the help (the field's name when empty) */
 annotation argument(name: string = "", help: string = "") on field
 
 /** with @option or @argument on a list field: how many values are taken at a time (2 for `--point 1 2`) */
-annotation takes(count: _int64) on field
+annotation takes(count: long) on field
 
 /** with @argument on a list field: it takes every value that is left, zero or more (@required: one or more) */
 annotation rest on field
@@ -165,10 +165,10 @@ annotation case_insensitive on field
 annotation env(name: string) on field
 
 /** a number must be between the bounds (both included): "4 is not in the range 0<=x<=3." */
-annotation range(low: decimal, high: decimal) on field
+annotation range(low: double, high: double) on field
 
 /** a number must be at least this: "x>=1" */
-annotation at_least(low: decimal) on field
+annotation at_least(low: double) on field
 
 /** the help of this option ends with "[default: <the field's value>]" */
 annotation show_default on field

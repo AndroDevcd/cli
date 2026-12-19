@@ -16,7 +16,7 @@ hone install github.com/androdevcd/cli
 import ( cli )
 ```
 
-Needs Sharp 0.7.6 or newer.
+Needs Sharp 0.8.0 or newer.
 
 ## Use
 
@@ -29,13 +29,13 @@ enum mode { dev, prod }
 
 @command("serve", "Serve the folder over HTTP.")
 class serve {
-    @option("port", "p", "The port to listen on") @env("PORT") @show_default port : _int64 = 8080;
+    @option("port", "p", "The port to listen on") @env("PORT") @show_default port : long = 8080;
     @flag("verbose", "v", "Say what is served")                       verbose : bool = false;
     @option("mode", "m", "Which configuration to use")                 mode : mode = mode.dev;
     @option("tag", "t", "A tag for the log; may be repeated")          tags : list<string> = new list<string>();
     @argument("folder", "The folder to serve") @optional               folder : file = new file(".");
 
-    def run() : _int64 {
+    def run() : long {
         if(!folder.exists()) { cli.fail("no such folder: " + folder.path); }
         println("serving " + folder.path + " on port " + port + " in " + mode.to_string() + " mode"
             + (verbose ? " (verbose)" : "") + ", tags: " + io_strings.join(tags, ","));
@@ -46,7 +46,7 @@ class serve {
 @command("build", "Build the site into the output folder.")
 class build {
     @option("out", "o", "Where the files go")   out : file = new file("dist");
-    @count("verbose", "v", "More output, up to -vvv") @range(0, 3) verbosity : _int64 = 0;
+    @count("verbose", "v", "More output, up to -vvv") @range(0, 3) verbosity : long = 0;
 
     def run() {
         println("building into " + out.path + " with verbosity " + verbosity);
@@ -109,10 +109,10 @@ The annotations, their values by position or all of them by name (`@option(name:
 | | |
 |---|---|
 | `@command(name, help)` | on the class; without a name the class's name (`_` as `-`); the first sentence of the help is its line in the parent's commands table |
-| `@option(name, short, help)` | an option with a value; without a name the field's name; a one-letter name is `-f`, `"++foo"` or `"/debug"` are taken as written |
-| `@flag(name, short, help)` | a `bool` switched on by its name |
-| `@off(name, short)` | with `@flag`: what switches it off (`"no-color"` is `--no-color`) |
-| `@count(name, short, help)` | a whole number that counts the occurrences |
+| `@option(name, short_name, help)` | an option with a value; without a name the field's name; a one-letter name is `-f`, `"++foo"` or `"/debug"` are taken as written |
+| `@flag(name, short_name, help)` | a `bool` switched on by its name |
+| `@off(name, short_name)` | with `@flag`: what switches it off (`"no-color"` is `--no-color`) |
+| `@count(name, short_name, help)` | a whole number that counts the occurrences |
 | `@argument(name, help)` | a positional value, required unless `@optional` or `@rest` |
 | `@takes(2)` | with `@option` or `@argument` on a list field: two values at a time (`--point 1 2`) |
 | `@rest` | the argument takes everything that is left, zero or more (`@required`: one or more) |
@@ -127,7 +127,7 @@ The annotations, their values by position or all of them by name (`@option(name:
 | `@hidden` | left out of the help: a field, or a whole command class |
 | `@parent` | in a sub command: the field gets the object of the command above it |
 
-A value's type is the field's: `_int64` (and the other whole kinds) is an integer, `decimal` a float, `bool` a boolean
+A value's type is the field's: `long` (and the other whole kinds) is an integer, `double` a float, `bool` a boolean
 (`1/0`, `true/false`, `yes/no`, `on/off`, `t/f`, `y/n`), `string` text, a `file` a path, an enum one of its names, and a
 `list<...>` of those for an option that may be repeated or an argument of several values. A class with `@command` may hold
 sub commands: `it.command<remote>() { it.command<add>(); it.command<remove>(); }`; a parent's `run()` runs before the sub
@@ -159,7 +159,7 @@ the text wrapper (Python's `TextWrapper` with `break_long_words` and `break_on_h
   variable with `flag_value`); `nargs` on an option combined with `multiple` is one thing here (a list field collects
   every value).
 - A default that is "unset" (click's `None`): a Sharp field always has a value, so an option that is not given keeps the
-  field's; `@required` is the way to insist on one. Nullable numbers (`_int64?`) are not written.
+  field's; `@required` is the way to insist on one. Nullable numbers (`long?`) are not written.
 - `default_map`, `auto_envvar_prefix` (an environment variable has to be named with `@env`), `token_normalize_func`,
   `ignore_unknown_options`, `allow_extra_args`, chained groups (`chain=True`), `invoke_without_command`, result
   callbacks, `ctx.invoke` / `ctx.forward`, parameter callbacks, custom parameter types (a value is one of the field types
